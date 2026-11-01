@@ -1,7 +1,7 @@
 <script lang="ts">
     import type { DomainBlacklistResult, DomainBlacklistSourceResult } from "#lib/api/types.gen.js";
     import { docs } from "#lib/docs.js";
-    import type { SectionStatus } from "#lib/sections.js";
+    import { domainReputationStatus } from "#lib/sections.js";
     import CheckCard, { type CheckStatus } from "./CheckCard.svelte";
     import CheckList from "./CheckList.svelte";
     import ReportSection from "./ReportSection.svelte";
@@ -28,8 +28,6 @@
         errored: blacklist.results.filter((r) => r.status === "errored").length,
         pending: blacklist.results.filter((r) => r.status === "pending").length,
         listed: blacklist.results.filter((r) => r.status === "listed").length,
-        critical: blacklist.results.filter((r) => r.status === "listed" && r.severity === "crit")
-            .length,
         // The backend only sends the sources enabled on this instance.
         enabled: blacklist.results.length,
     });
@@ -38,23 +36,7 @@
         blacklist.verdict === "listed" || blacklist.verdict === "listed_critical",
     );
 
-    const status: SectionStatus = $derived(
-        blacklist.verdict === "listed_critical"
-            ? {
-                  label: `Listed on ${plural(count.critical, "critical source")}`,
-                  tone: "danger",
-                  needsAttention: true,
-              }
-            : blacklist.verdict === "listed"
-              ? {
-                    label: `Listed on ${plural(count.listed, "source")}`,
-                    tone: "warning",
-                    needsAttention: true,
-                }
-              : blacklist.verdict === "inconclusive"
-                ? { label: "Inconclusive", tone: "muted", needsAttention: false }
-                : { label: "Not listed", tone: "success", needsAttention: false },
-    );
+    const status = $derived(domainReputationStatus(blacklist));
 
     // The check's own line, so it still says what was found when folded.
     const checkStatus: CheckStatus = $derived(

@@ -99,6 +99,25 @@ export const docs = {
         title: "Sender best practices",
         url: "https://senders.yahooinc.com/best-practices/",
     },
+    microsoftSenders: {
+        label: "Microsoft",
+        title: "Outlook.com postmaster",
+        url: "https://sendersupport.olc.protection.outlook.com/pm/",
+    },
+
+    // Where the receivers show what only they can measure
+    googlePostmasterTools: {
+        label: "Google Postmaster Tools",
+        url: "https://postmaster.google.com/",
+    },
+    yahooSenderHub: {
+        label: "Yahoo Sender Hub",
+        url: "https://senders.yahooinc.com/",
+    },
+    microsoftSnds: {
+        label: "Microsoft SNDS",
+        url: "https://sendersupport.olc.protection.outlook.com/snds/",
+    },
 
     // Content
     wcagAltText: {

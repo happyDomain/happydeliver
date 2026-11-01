@@ -1,3 +1,21 @@
+<script lang="ts" module>
+    import type { SectionStatus as TileStatus } from "#lib/sections.js";
+
+    /** One section in the strip under the grade, linking to its card. */
+    export interface ScoreTile {
+        href: string;
+        label: string;
+        grade?: string;
+        score?: number;
+        status?: TileStatus;
+        /** No result could be graded: shown as N/A, with tooltipTitle saying why. */
+        unavailable?: boolean;
+        /** The grade is still being worked out. */
+        pending?: boolean;
+        tooltipTitle?: string;
+    }
+</script>
+
 <script lang="ts">
     import type { AuthenticationResults, Report, ScoreSummary } from "#lib/api/types.gen.js";
     import {
@@ -13,9 +31,18 @@
     import TileLoader from "./TileLoader.svelte";
 
     interface Props {
-        grade: string;
-        score: number;
-        reanalyzing?: boolean;
+        grade?: string;
+        score?: number;
+        /** The grade is being worked out: a loader stands in its place. */
+        pending?: boolean;
+        /** What the loader says it is waiting for. */
+        pendingTitle?: string;
+        /** What the grade is the grade of. */
+        subtitle?: string;
+        /** What was tested, shown after the subtitle. */
+        subject?: string;
+        /** The sections under the grade; by default those of a report's summary. */
+        tiles?: ScoreTile[];
         summary?: ScoreSummary;
         authentication?: AuthenticationResults;
         source?: MessageSource;
@@ -28,7 +55,11 @@
     let {
         grade,
         score,
-        reanalyzing,
+        pending,
+        pendingTitle = "Analyzing in progress…",
+        subtitle = "Overall Deliverability Score",
+        subject,
+        tiles,
         summary,
         authentication,
         source,
@@ -49,7 +80,74 @@
     // No IP could be extracted from the message to check against DNS blacklists.
     let blacklistUnavailable = $derived(hasNoBlacklistResults(blacklists));
 
-    function getScoreLabel(grade: string): string {
+    const shownTiles: ScoreTile[] = $derived(
+        tiles ??
+            (summary
+                ? [
+                      {
+                          href: "#dns-details",
+                          label: "DNS",
+                          status: statuses.dns,
+                          grade: summary.dns_grade,
+                          score: summary.dns_score,
+                      },
+                      {
+                          href: "#authentication-details",
+                          label: "Authentication",
+                          status: statuses.authentication,
+                          grade: summary.authentication_grade,
+                          score: summary.authentication_score,
+                          unavailable: authenticationUnavailable,
+                          tooltipTitle: noAuthResultsTitle(source),
+                      },
+                      {
+                          href: "#rbl-details",
+                          label: "Blacklists",
+                          status: statuses.blacklist,
+                          grade: summary.blacklist_grade,
+                          score: summary.blacklist_score,
+                          unavailable: blacklistUnavailable,
+                          tooltipTitle: noBlacklistResultsTitle(),
+                      },
+                      {
+                          href: "#header-details",
+                          label: "Headers",
+                          status: statuses.headers,
+                          grade: summary.header_grade,
+                          score: summary.header_score,
+                      },
+                      {
+                          href: "#spam-details",
+                          label: "Spam Score",
+                          status: statuses.spam,
+                          grade: summary.spam_grade,
+                          score: summary.spam_score,
+                          unavailable: spamUnavailable,
+                          tooltipTitle: noSpamResultsTitle(),
+                      },
+                      {
+                          href: "#content-details",
+                          label: "Content",
+                          status: statuses.content,
+                          grade: summary.content_grade,
+                          score: summary.content_score,
+                      },
+                      ...(summary.attachments_grade
+                          ? [
+                                {
+                                    href: "#attachment-details",
+                                    label: "Attachments",
+                                    status: statuses.attachments,
+                                    grade: summary.attachments_grade,
+                                    score: summary.attachments_score,
+                                },
+                            ]
+                          : []),
+                  ]
+                : []),
+    );
+
+    function getScoreLabel(grade?: string): string {
         switch (grade) {
             case "A+":
                 return "Excellent Deliverability";
@@ -74,94 +172,40 @@
 <div class="card">
     <div class="card-body p-5 text-center">
         <div class="mb-3">
-            {#if reanalyzing}
-                <TileLoader width="6rem" label="Reanalyzing" />
+            {#if pending}
+                <TileLoader width="6rem" label={pendingTitle} />
             {:else}
                 <GradeDisplay {grade} {score} size="large" />
             {/if}
         </div>
         <h3 class="fw-bold mb-2">
-            {#if reanalyzing}
-                Analyzing in progress&hellip;
+            {#if pending}
+                {pendingTitle}
             {:else}
                 {getScoreLabel(grade)}
             {/if}
         </h3>
-        <p class="text-muted mb-4">Overall Deliverability Score</p>
+        <p class="text-muted mb-4">
+            {subtitle}{#if subject}&#32;of <span class="font-monospace text-body">{subject}</span
+                >{/if}
+        </p>
 
-        {#if summary}
+        {#if shownTiles.length > 0}
             <div class="row g-3 text-start">
-                <div class="col-6 col-md-4 col-lg">
-                    <ScoreLink
-                        href="#dns-details"
-                        label="DNS"
-                        status={statuses.dns}
-                        grade={summary.dns_grade}
-                        score={summary.dns_score}
-                    />
-                </div>
-                <div class="col-6 col-md-4 col-lg">
-                    <ScoreLink
-                        href="#authentication-details"
-                        label="Authentication"
-                        status={statuses.authentication}
-                        grade={summary.authentication_grade}
-                        score={summary.authentication_score}
-                        unavailable={authenticationUnavailable}
-                        tooltipTitle={noAuthResultsTitle(source)}
-                    />
-                </div>
-                <div class="col-6 col-md-4 col-lg">
-                    <ScoreLink
-                        href="#rbl-details"
-                        label="Blacklists"
-                        status={statuses.blacklist}
-                        grade={summary.blacklist_grade}
-                        score={summary.blacklist_score}
-                        unavailable={blacklistUnavailable}
-                        tooltipTitle={noBlacklistResultsTitle()}
-                    />
-                </div>
-                <div class="col-6 col-md-4 col-lg">
-                    <ScoreLink
-                        href="#header-details"
-                        label="Headers"
-                        status={statuses.headers}
-                        grade={summary.header_grade}
-                        score={summary.header_score}
-                    />
-                </div>
-                <div class="col-6 col-md-4 col-lg">
-                    <ScoreLink
-                        href="#spam-details"
-                        label="Spam Score"
-                        status={statuses.spam}
-                        grade={summary.spam_grade}
-                        score={summary.spam_score}
-                        unavailable={spamUnavailable}
-                        tooltipTitle={noSpamResultsTitle()}
-                    />
-                </div>
-                <div class="col-6 col-md-4 col-lg">
-                    <ScoreLink
-                        href="#content-details"
-                        label="Content"
-                        status={statuses.content}
-                        grade={summary.content_grade}
-                        score={summary.content_score}
-                    />
-                </div>
-                {#if summary.attachments_grade}
+                {#each shownTiles as tile (tile.href)}
                     <div class="col-6 col-md-4 col-lg">
                         <ScoreLink
-                            href="#attachment-details"
-                            label="Attachments"
-                            status={statuses.attachments}
-                            grade={summary.attachments_grade}
-                            score={summary.attachments_score}
+                            href={tile.href}
+                            label={tile.label}
+                            status={tile.status}
+                            grade={tile.grade}
+                            score={tile.score}
+                            unavailable={tile.unavailable}
+                            pending={tile.pending}
+                            tooltipTitle={tile.tooltipTitle}
                         />
                     </div>
-                {/if}
+                {/each}
             </div>
         {/if}
     </div>

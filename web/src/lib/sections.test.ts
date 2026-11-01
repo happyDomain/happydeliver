@@ -1,7 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import type { Issue, Report, RspamdResult, SpamAssassinResult } from "#lib/api/types.gen.js";
-import { sectionIssues, sectionStatus, sectionStatuses, spamStatus } from "#lib/sections.js";
+import type {
+    DomainTestResponse,
+    Issue,
+    MailServersResult,
+    Report,
+    RspamdResult,
+    SpamAssassinResult,
+} from "#lib/api/types.gen.js";
+import {
+    domainSectionStatuses,
+    mailServersStatus,
+    sectionIssues,
+    sectionStatus,
+    sectionStatuses,
+    spamStatus,
+} from "#lib/sections.js";
 
 /** An issue of the analyser, as it reports them. */
 function analyserIssue(type: Issue["type"], fields: Partial<Issue> = {}): Issue {
@@ -250,5 +264,68 @@ describe("sectionStatuses", () => {
         );
         expect(statuses.authentication?.needsAttention).toBe(false);
         expect(statuses.dns?.needsAttention).toBe(true);
+    });
+});
+
+describe("domainSectionStatuses", () => {
+    const test = (fields: Partial<DomainTestResponse> = {}): DomainTestResponse => ({
+        domain: "example.com",
+        score: 100,
+        grade: "A+",
+        dns_results: { from_domain: "example.com" },
+        ...fields,
+    });
+
+    it("counts the mail policies with the records", () => {
+        const statuses = domainSectionStatuses(
+            test({ mail_policies: { issues: { mta_sts: [analyserIssue("mta_sts_invalid")] } } }),
+        );
+        expect(statuses.dns).toMatchObject({ label: "1 to fix", needsAttention: true });
+    });
+
+    it("opens the records for a costly suggestion when nothing else calls for attention", () => {
+        const statuses = domainSectionStatuses(
+            test({
+                score: 95,
+                dns_results: {
+                    from_domain: "example.com",
+                    issues: {
+                        dmarc: [
+                            analyserIssue("dmarc_policy_none", { severity: "low", penalty: 5 }),
+                        ],
+                    },
+                },
+            }),
+        );
+        expect(statuses.dns?.needsAttention).toBe(true);
+    });
+
+    it("leaves the mail servers unsaid until probed", () => {
+        expect(domainSectionStatuses(test()).mailServers).toBeUndefined();
+        expect(domainSectionStatuses(test(), null, true).mailServers?.label).toBe("Probing…");
+    });
+});
+
+describe("mailServersStatus", () => {
+    const result = (fields: Partial<MailServersResult> = {}): MailServersResult => ({
+        domain: "example.com",
+        status: "complete",
+        score: 100,
+        ...fields,
+    });
+
+    it("says so when every server answers", () => {
+        expect(mailServersStatus(result())?.label).toBe("All servers answer correctly");
+    });
+
+    it("counts what to fix", () => {
+        const status = mailServersStatus(
+            result({ issues: [analyserIssue("smtp_starttls_missing", { severity: "high" })] }),
+        );
+        expect(status).toMatchObject({ label: "1 to fix", tone: "danger", needsAttention: true });
+    });
+
+    it("does not grade an inconclusive probe", () => {
+        expect(mailServersStatus(result({ status: "inconclusive" }))?.tone).toBe("muted");
     });
 });

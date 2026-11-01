@@ -331,7 +331,7 @@
                         spamFilters={report}
                         blacklists={report}
                         {statuses}
-                        {reanalyzing}
+                        pending={reanalyzing}
                     />
                 </div>
             </div>

@@ -3,6 +3,7 @@
 
     import type { SectionStatus } from "#lib/sections.js";
     import GradeDisplay from "./GradeDisplay.svelte";
+    import TileLoader from "./TileLoader.svelte";
 
     interface Props {
         href: string;
@@ -10,12 +11,14 @@
         grade?: string;
         score?: number;
         unavailable?: boolean;
+        /** The grade is still being worked out. */
+        pending?: boolean;
         tooltipTitle?: string;
         /** What the section has to change, under its name. */
         status?: SectionStatus;
     }
 
-    let { href, label, grade, score, unavailable, tooltipTitle, status }: Props = $props();
+    let { href, label, grade, score, unavailable, pending, tooltipTitle, status }: Props = $props();
 
     const statusClass: Record<SectionStatus["tone"], string> = {
         success: "text-success",
@@ -71,13 +74,15 @@
     use:unavailableTooltip={{ enabled: !!unavailable, title: tooltipTitle ?? "" }}
 >
     <div class="p-2 rounded text-center summary-card bg-light">
-        {#if unavailable}
+        {#if pending}
+            <div class="fs-2"><TileLoader width="1.5em" label={tooltipTitle} /></div>
+        {:else if unavailable}
             <GradeDisplay grade="N/A" />
         {:else}
             <GradeDisplay {grade} {score} />
         {/if}
         <small class="text-muted d-block">{label}</small>
-        {#if status && !unavailable}
+        {#if status && !unavailable && !pending}
             <small class="d-block fw-semibold {statusClass[status.tone]}">
                 {status.label === "All checks passed" ? "All passed" : status.label}
             </small>
