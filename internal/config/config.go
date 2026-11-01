@@ -33,6 +33,8 @@ import (
 	"strings"
 	"time"
 
+	sdkresolver "git.happydns.org/checker-sdk-go/checker/resolver"
+
 	"git.happydns.org/happyDeliver/pkg/bimi"
 	"git.happydns.org/happyDeliver/pkg/domainname"
 	"git.happydns.org/happyDeliver/pkg/urlprobe"
@@ -102,6 +104,11 @@ type AnalysisConfig struct {
 	// MaxProbeRequests caps the requests the URL probes of one message may
 	// send, redirections included; 0 lifts it.
 	MaxProbeRequests uint
+	// DNSResolver is the DNSSEC-validating resolver ("ip" or "ip:port")
+	// the domain test asks for DNSSEC and DANE. Empty takes the first
+	// nameserver of /etc/resolv.conf. The analysis of received mail never
+	// uses it. Validate puts it in canonical "ip:port" form.
+	DNSResolver string
 
 	RBLs         []string
 	DNSWLs       []string
@@ -262,6 +269,21 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("invalid BIMI root certificates: %w", err)
 	}
 	c.Analysis.VMCRoots = roots
+
+	// A host name is refused: resolving it would need the very resolver
+	// being configured.
+	resolvers, err := sdkresolver.Parse(c.Analysis.DNSResolver)
+	if err != nil {
+		return fmt.Errorf("invalid DNS resolver: %w", err)
+	}
+	switch len(resolvers) {
+	case 0:
+		c.Analysis.DNSResolver = ""
+	case 1:
+		c.Analysis.DNSResolver = resolvers[0]
+	default:
+		return fmt.Errorf("invalid DNS resolver %q: give a single one", c.Analysis.DNSResolver)
+	}
 
 	if c.Database.Type != "sqlite" && c.Database.Type != "postgres" {
 		return fmt.Errorf("unsupported database type: %s", c.Database.Type)
