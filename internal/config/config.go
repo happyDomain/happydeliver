@@ -102,6 +102,11 @@ type AnalysisConfig struct {
 	// MaxProbeRequests caps the requests the URL probes of one message may
 	// send, redirections included; 0 lifts it.
 	MaxProbeRequests uint
+	// DNSResolver is the DNSSEC-validating resolver ("host" or "host:port")
+	// the domain test asks for DNSSEC and DANE. Empty takes the first
+	// nameserver of /etc/resolv.conf. The analysis of received mail never
+	// uses it.
+	DNSResolver string
 
 	RBLs         []string
 	DNSWLs       []string
