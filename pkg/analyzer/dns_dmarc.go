@@ -430,15 +430,33 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 	if dmarc.Policy != nil {
 		policy = string(*dmarc.Policy)
 	}
+
+	// A subdomain without a record of its own falls under the record of its
+	// organizational domain, whose sp= applies to it rather than p=.
+	inherited := results.FromDomain != "" && dmarc.Domain != nil &&
+		domainname.Normalize(*dmarc.Domain) != domainname.Normalize(results.FromDomain)
+	// tag names the tag the applied policy comes from, for the messages to
+	// point at the one to change.
+	tag := "p"
+	if inherited {
+		if dmarc.SubdomainPolicy != nil && *dmarc.SubdomainPolicy != model.DMARCRecordSubdomainPolicyUnknown {
+			policy = string(*dmarc.SubdomainPolicy)
+			tag = "sp"
+		}
+		applied := tag + "=" + policy
+		c.note(newIssue(model.IssueTypeDmarcInherited, model.IssueSeverityInfo, results.FromDomain,
+			fmt.Sprintf("%s publishes no DMARC record of its own: receivers apply the one of %s, and its %s.", results.FromDomain, *dmarc.Domain, applied),
+			fmt.Sprintf("Nothing to do if this policy suits %s; publish a record at _dmarc.%s to give it another.", results.FromDomain, results.FromDomain)))
+	}
 	switch policy {
 	case "quarantine":
 		c.deduct(25, newIssue(model.IssueTypeDmarcPolicyQuarantine, model.IssueSeverityLow, domain,
-			"p=quarantine sends failing mail to spam; p=reject is the strongest protection.",
-			"Move to p=reject once you are confident all your legitimate mail passes."))
+			fmt.Sprintf("%[1]s=quarantine sends failing mail to spam; %[1]s=reject is the strongest protection.", tag),
+			fmt.Sprintf("Move to %s=reject once you are confident all your legitimate mail passes.", tag)))
 	case "none":
 		c.deduct(50, newIssue(model.IssueTypeDmarcPolicyNone, model.IssueSeverityLow, domain,
 			"Mail failing DMARC is delivered as usual, so your domain is not protected from spoofing.",
-			"Once the aggregate reports show all your legitimate mail passing, move to p=quarantine, then p=reject."))
+			fmt.Sprintf("Once the aggregate reports show all your legitimate mail passing, move to %[1]s=quarantine, then %[1]s=reject.", tag)))
 	}
 
 	// DMARCbis t=y downgrades the policy one level, which costs what that
@@ -462,7 +480,7 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 
 	// Subdomain policy (sp tag): one weaker than the policy in effect costs 30
 	effectiveSubPolicy := effectivePolicy
-	if dmarc.SubdomainPolicy != nil {
+	if dmarc.SubdomainPolicy != nil && !inherited {
 		effectiveSubPolicy = string(*dmarc.SubdomainPolicy)
 		if dmarcPolicyStrength[effectiveSubPolicy] < dmarcPolicyStrength[effectivePolicy] {
 			c.deduct(30, newIssue(model.IssueTypeDmarcSpWeaker, model.IssueSeverityLow, domain,
