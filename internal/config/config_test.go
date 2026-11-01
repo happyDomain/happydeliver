@@ -104,6 +104,9 @@ func TestDefaultConfig(t *testing.T) {
 	if c.Analysis.Blacklist.WarmupInterval != 24*time.Hour {
 		t.Errorf("Analysis.Blacklist.WarmupInterval = %v, want 24h", c.Analysis.Blacklist.WarmupInterval)
 	}
+	if c.Analysis.DNSResolver != "" {
+		t.Errorf("Analysis.DNSResolver = %q, want empty: /etc/resolv.conf is read", c.Analysis.DNSResolver)
+	}
 }
 
 // TestValidate exercises Config.Validate. A config is valid when: the email
@@ -134,6 +137,10 @@ func TestValidate(t *testing.T) {
 		{"public url", func(c *Config) { c.PublicURL = "https://happydeliver.example.com" }, false},
 		{"public url without scheme", func(c *Config) { c.PublicURL = "happydeliver.example.com" }, true},
 		{"public url with a path", func(c *Config) { c.PublicURL = "https://example.com/happydeliver" }, true},
+		{"dns resolver", func(c *Config) { c.Analysis.DNSResolver = "192.0.2.53" }, false},
+		{"dns resolver with a port", func(c *Config) { c.Analysis.DNSResolver = "[2001:db8::53]:5353" }, false},
+		{"dns resolver by name", func(c *Config) { c.Analysis.DNSResolver = "resolver.example.com" }, true},
+		{"two dns resolvers", func(c *Config) { c.Analysis.DNSResolver = "192.0.2.53,192.0.2.54" }, true},
 	}
 
 	for _, tc := range tests {
@@ -145,6 +152,30 @@ func TestValidate(t *testing.T) {
 				t.Errorf("Validate() error = %v, wantErr %v", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+// TestValidateCanonicalDNSResolver checks that Validate leaves -dns-resolver
+// as "ip:port", the form the validating resolver and the checkers dial.
+func TestValidateCanonicalDNSResolver(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                "",
+		"none":            "",
+		" 192.0.2.53 ":    "192.0.2.53:53",
+		"192.0.2.53:5353": "192.0.2.53:5353",
+		"2001:db8::53":    "[2001:db8::53]:53",
+		"[2001:db8::53]":  "[2001:db8::53]:53",
+	} {
+		c := &Config{
+			Email:    EmailConfig{Domain: "example.com", TestAddressPrefix: "test-"},
+			Database: DatabaseConfig{Type: "sqlite", DSN: "happydeliver.db"},
+		}
+		c.Analysis.DNSResolver = in
+		if err := c.Validate(); err != nil {
+			t.Errorf("Validate(%q) => %v", in, err)
+		} else if c.Analysis.DNSResolver != want {
+			t.Errorf("Validate(%q) left %q, want %q", in, c.Analysis.DNSResolver, want)
+		}
 	}
 }
 

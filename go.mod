@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	git.happydns.org/checker-blacklist v0.5.2
-	git.happydns.org/checker-sdk-go v1.11.1
+	git.happydns.org/checker-sdk-go v1.13.0
 	git.happydns.org/happyDomain v0.8.0-rc2.0.20260922103041-4cc15a04ea07
 	git.happydns.org/netguard v0.4.0
 	git.happydns.org/svg-tiny-ps v1.0.0
@@ -16,6 +16,7 @@ require (
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-text/typesetting v0.3.5
 	github.com/google/uuid v1.6.0
+	github.com/miekg/dns v1.1.73
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/tdewolff/font v0.0.0-20261010204837-88a7f6b56918
 	github.com/tdewolff/parse/v2 v2.25.0
