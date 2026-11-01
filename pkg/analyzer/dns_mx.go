@@ -39,10 +39,10 @@ import (
 // accepts no mail at all (RFC 7505).
 const nullMXHost = "."
 
-// isNullMX reports whether records are an RFC 7505 null MX: a single record
+// IsNullMX reports whether records are an RFC 7505 null MX: a single record
 // whose target is the root. Written beside real MX records, it is no null MX,
 // just an invalid record.
-func isNullMX(records []*net.MX) bool {
+func IsNullMX(records []*net.MX) bool {
 	return len(records) == 1 && records[0] != nil && records[0].Host == nullMXHost
 }
 
@@ -64,7 +64,7 @@ func (d *DNSAnalyzer) checkMXRecords(domain string) (*[]model.MXRecord, string) 
 		return nil, fmt.Sprintf("Failed to lookup MX records of %s: %s", domain, formatDNSError(err))
 	}
 
-	if isNullMX(mxRecords) {
+	if IsNullMX(mxRecords) {
 		// The domain says it accepts no mail: there is no target to look up.
 		results = append(results, model.MXRecord{
 			Host:     nullMXHost,

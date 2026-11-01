@@ -48,7 +48,7 @@ func (d *DNSAnalyzer) domainCanReceive(domain string) (hasMX, hasAddress, nullMX
 	if mxRecords, err := d.resolver.LookupMX(ctx, domain); err == nil && len(mxRecords) > 0 {
 		// A null MX also rules out the fallback on the address (RFC 7505
 		// section 3)
-		if isNullMX(mxRecords) {
+		if IsNullMX(mxRecords) {
 			return false, false, true
 		}
 		return true, false, false

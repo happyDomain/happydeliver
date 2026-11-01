@@ -158,7 +158,7 @@ func (m *MailPolicyChecker) checkDANEHosts(ctx context.Context, domain string) [
 	lookupCtx, cancel := context.WithTimeout(ctx, m.Timeout)
 	mxs, err := m.resolver.LookupMX(lookupCtx, domain)
 	cancel()
-	if err != nil || isNullMX(mxs) {
+	if err != nil || IsNullMX(mxs) {
 		return nil
 	}
 
