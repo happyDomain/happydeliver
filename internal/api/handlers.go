@@ -22,11 +22,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,7 +50,7 @@ import (
 // This interface breaks the circular dependency with pkg/analyzer
 type EmailAnalyzer interface {
 	AnalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, source model.ReportSource) (reportJSON []byte, err error)
-	AnalyzeDomain(domain string) (dnsResults *model.DNSResults, score int, grade string)
+	AnalyzeDomain(ctx context.Context, domain string) (dnsResults *model.DNSResults, mailPolicies *model.MailPolicies, score int, grade string)
 	CheckBlacklistIP(ip string) (checks []model.BlacklistCheck, whitelists []model.BlacklistCheck, issues []model.Issue, listedCount int, score int, grade string, err error)
 	CheckBIMI(domain, selector, localPart string) (bimiRecord *model.BIMIRecord, dmarcRecord *model.DMARCRecord, issues *model.DNSIssues)
 }
@@ -462,16 +464,30 @@ func (h *APIHandler) TestDomain(c *gin.Context) {
 		return
 	}
 
+	// Binding does not enforce the schema pattern, and the domain ends up in
+	// DNS queries and in the URL of the MTA-STS policy fetched over HTTPS:
+	// only a plain hostname gets through, or "x@host/path?" would have this
+	// instance fetch, and return, any page of any host.
+	domain := domainname.Normalize(request.Domain)
+	if !domainname.IsHostname(domain) || !strings.Contains(domain, ".") {
+		c.JSON(http.StatusBadRequest, model.Error{
+			Error:   "invalid_domain",
+			Message: "Invalid domain name",
+			Details: utils.PtrTo("Expected a domain name such as example.com"),
+		})
+		return
+	}
+
 	// The reputation check waits on other services than the DNS analysis
 	// does, so the two run at once rather than one budget after the other.
 	var domainReputation *model.DomainBlacklistResult
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		domainReputation = h.blacklist.Check(c.Request.Context(), request.Domain)
+		domainReputation = h.blacklist.Check(c.Request.Context(), domain)
 	})
 
 	// Perform domain analysis
-	dnsResults, score, grade := h.analyzer.AnalyzeDomain(request.Domain)
+	dnsResults, mailPolicies, score, grade := h.analyzer.AnalyzeDomain(c.Request.Context(), domain)
 	wg.Wait()
 
 	// Convert grade string to DomainTestResponseGrade enum
@@ -497,11 +513,12 @@ func (h *APIHandler) TestDomain(c *gin.Context) {
 
 	// Build response
 	response := model.DomainTestResponse{
-		Domain:           request.Domain,
+		Domain:           domain,
 		Score:            score,
 		Grade:            responseGrade,
 		DnsResults:       *dnsResults,
 		DomainReputation: domainReputation,
+		MailPolicies:     mailPolicies,
 	}
 
 	c.JSON(http.StatusOK, response)
