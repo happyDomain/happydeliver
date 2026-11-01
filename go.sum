@@ -1,9 +1,13 @@
+code.dny.dev/ssrf v0.3.0 h1:QDbeKauc3vR5/w9TwlhVYAQwK15cECL7sHkCUUT55ms=
+code.dny.dev/ssrf v0.3.0/go.mod h1:5thKUcQNqSxzz5TVBRkvHZOGmfRM3vI+WU2GGx9xUbw=
 git.happydns.org/checker-blacklist v0.5.2 h1:Ud+Fe9sbO7qK1Ea0GkyL+yyKjdZEvbRntOtWvopBnq4=
 git.happydns.org/checker-blacklist v0.5.2/go.mod h1:+r4KJobvypx9xixg2Vsjd7rIpRxxlD9HfwJQnz35kKo=
 git.happydns.org/checker-sdk-go v1.11.1 h1:OT+SIJojf4C2nE1jhQNG+8UHfZS6toLkVvqjGtqbcRs=
 git.happydns.org/checker-sdk-go v1.11.1/go.mod h1:aNAcfYFfbhvH9kJhE0Njp5GX0dQbxdRB0rJ0KvSC5nI=
 git.happydns.org/happyDomain v0.8.0-rc2.0.20260922103041-4cc15a04ea07 h1:ouviZHUjdZK/stN3H3HmAiUtrFI2rr9nBaZLRPBXt5k=
 git.happydns.org/happyDomain v0.8.0-rc2.0.20260922103041-4cc15a04ea07/go.mod h1:96wyeCpspy0bprixBpmpWAIe/oOYj+2ZgPocpWILesw=
+git.happydns.org/netguard v0.4.0 h1:GLLzh58BOIiAUdUrmPnd8ysaC3kUPBTFZeRjWxa+N1o=
+git.happydns.org/netguard v0.4.0/go.mod h1:DlS8W/9bHT3x45gzLwfo3cfjXebsMIunEMzUkJzCOz0=
 git.happydns.org/svg-tiny-ps v1.0.0 h1:H/jdiD68G0TbGUbUHCPkY6GFkdR0uBq1Ryweq+CAJmM=
 git.happydns.org/svg-tiny-ps v1.0.0/go.mod h1:VfSKFdoqGZxI6wKXtxFukOOI5+fJJHDmER6TCBOYc54=
 github.com/JGLTechnologies/gin-rate-limit v1.5.9 h1:EXbE5sSHG/4oaWSrhFgm5ebFzIAdBwaeIgwia8esUvo=

@@ -6,6 +6,7 @@ require (
 	git.happydns.org/checker-blacklist v0.5.2
 	git.happydns.org/checker-sdk-go v1.11.1
 	git.happydns.org/happyDomain v0.8.0-rc2.0.20260922103041-4cc15a04ea07
+	git.happydns.org/netguard v0.4.0
 	git.happydns.org/svg-tiny-ps v1.0.0
 	github.com/JGLTechnologies/gin-rate-limit v1.5.9
 	github.com/emersion/go-message v0.18.2
@@ -27,6 +28,7 @@ require (
 )
 
 require (
+	code.dny.dev/ssrf v0.3.0 // indirect
 	github.com/alecthomas/kingpin/v2 v2.4.0 // indirect
 	github.com/alecthomas/units v0.0.0-20240927000941-0f3dac36c52b // indirect
 	github.com/andybalholm/brotli v1.2.7 // indirect
