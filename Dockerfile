@@ -84,11 +84,16 @@ ARG MAIL_DKIM_VERSION=1.20261116
 ARG MAIL_DMARC_VERSION=1.20260306
 # renovate: datasource=cpan depName=Mail::Milter::Authentication
 ARG AUTHENTICATION_MILTER_VERSION=4.20261122
+# Ships the DKIM2Verify handler. Its API is 0.x and its wire format follows the
+# draft, so it only moves on purpose.
+# renovate: datasource=cpan depName=Mail::DKIM2
+ARG MAIL_DKIM2_VERSION=0.35
 
 RUN cpanm --notest "Mail::SPF~== ${MAIL_SPF_VERSION}" && \
     cpanm --notest "Mail::DKIM~== ${MAIL_DKIM_VERSION}" && \
     cpanm --notest "Mail::DMARC~== ${MAIL_DMARC_VERSION}" && \
-    cpanm --notest "Mail::Milter::Authentication~== ${AUTHENTICATION_MILTER_VERSION}";
+    cpanm --notest "Mail::Milter::Authentication~== ${AUTHENTICATION_MILTER_VERSION}" && \
+    cpanm --notest "Mail::DKIM2~== ${MAIL_DKIM2_VERSION}";
 
 # Google now computes X-Google-DKIM-Signature over the header's real name, not
 # as though it were a DKIM-Signature: verify both ways. Not fixed upstream yet.
