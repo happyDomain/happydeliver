@@ -95,8 +95,8 @@ func parseDMARCTags(record string) map[string]string {
 }
 
 // duplicateDMARCTag returns the first tag a record holds twice, or "". Such a
-// tag list is invalid as a whole (RFC 6376 section 3.2, which DMARC takes it
-// from).
+// tag list is invalid as a whole (RFC 6376 section 3.2, whose syntax RFC 9989
+// section 4.7 takes).
 func duplicateDMARCTag(record string) string {
 	seen := make(map[string]bool)
 	for _, part := range strings.Split(record, ";") {
@@ -114,7 +114,8 @@ func duplicateDMARCTag(record string) string {
 }
 
 // dmarcReportURI is the shape of a reporting URI: a scheme, what follows it, and
-// the size limit RFC 7489 section 6.2 allowed after a "!".
+// the size limit RFC 7489 allowed after a "!", which RFC 9989 section 4.8 keeps
+// as obsolete syntax to be ignored.
 var dmarcReportURI = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*:[^\s!]+)(![0-9]+[kKmMgGtT]?)?$`)
 
 // validDMARCReportURI reports whether uri can receive reports: a syntactically
@@ -365,7 +366,7 @@ func (d *DNSAnalyzer) extractDMARCPSDValue(record string) string {
 // dmarcPolicyProblem says what is wrong with the policies of a record, or "" if
 // they are fine. A record without p= has no problem of its own: see validateDMARC.
 func dmarcPolicyProblem(tags map[string]string) string {
-	for _, tag := range []string{"p", "sp"} {
+	for _, tag := range []string{"p", "sp", "np"} {
 		if value, found := tags[tag]; found {
 			if _, known := dmarcPolicyStrength[value]; !known {
 				return fmt.Sprintf("%s=%s is not a DMARC policy", tag, value)
@@ -381,9 +382,8 @@ func hasValidDMARCReportURI(tags map[string]string) bool {
 }
 
 // validateDMARC performs basic DMARC record validation.
-// A record with no p= tag, or with an invalid p= or sp= tag, only stands on a
-// valid rua=, which makes it a p=none record (RFC 7489 section 6.6.3; DMARCbis
-// makes p= RECOMMENDED, not required).
+// A record with no p= tag, or with an invalid p=, sp= or np= tag, only stands
+// on a valid rua=, which makes it a p=none record (RFC 9989 section 4.10.1).
 func (d *DNSAnalyzer) validateDMARC(record string) bool {
 	if !strings.HasPrefix(record, "v=DMARC1") {
 		return false
@@ -529,7 +529,7 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 	if dmarc.Error != nil {
 		c.deduct(25, newIssue(model.IssueTypeDmarcInvalid, model.IssueSeverityMedium, domain,
 			fmt.Sprintf("%s.", *dmarc.Error),
-			"Set p= and sp= to none, quarantine or reject."))
+			"Set p=, sp= and np= to none, quarantine or reject."))
 	}
 
 	if dmarc.InvalidReportUris != nil && len(*dmarc.InvalidReportUris) > 0 {

@@ -521,6 +521,23 @@ func TestDMARCUnknownPolicy(t *testing.T) {
 			wantInText: "sp=foo is not a DMARC policy",
 		},
 		{
+			name:       "non-existent subdomain typo without reports",
+			record:     "v=DMARC1; p=reject; np=foo",
+			policy:     "reject",
+			score:      20,
+			issues:     []model.IssueType{model.IssueTypeDmarcInvalid},
+			wantInText: "np=foo is not a DMARC policy",
+		},
+		{
+			name:       "non-existent subdomain typo with reports",
+			record:     "v=DMARC1; p=reject; np=foo; rua=mailto:dmarc@example.com",
+			valid:      true,
+			policy:     "none",
+			score:      30,
+			issues:     []model.IssueType{model.IssueTypeDmarcPolicyNone, model.IssueTypeDmarcInvalid},
+			wantInText: "np=foo is not a DMARC policy",
+		},
+		{
 			name:   "no policy with reports",
 			record: "v=DMARC1; rua=mailto:dmarc@example.com",
 			valid:  true,
