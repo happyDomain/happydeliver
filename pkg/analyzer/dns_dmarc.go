@@ -40,6 +40,10 @@ import (
 // section 4.10, steps 2 and 6).
 const dmarcMultipleRecordsError = "Multiple DMARC records found, so receivers discard all of them, and no other record applies"
 
+// dmarcLookupFailure starts the error of a record that could not be looked
+// up, which leaves DMARC undecided (RFC 9989 section 5.3.6).
+const dmarcLookupFailure = "Failed to lookup DMARC record: "
+
 // dmarcResolver gives pkg/dmarc the TXT lookups of the analyzer, each within
 // its timeout, a name without records being no error to it.
 type dmarcResolver struct {
@@ -119,7 +123,7 @@ func dmarcRecordModel(discovery dmarc.Discovery) *model.DMARCRecord {
 		}
 		return &model.DMARCRecord{Error: utils.PtrTo("No DMARC record found")}
 	default:
-		return &model.DMARCRecord{Error: utils.PtrTo(fmt.Sprintf("Failed to lookup DMARC record: %s", formatDNSError(discovery.Err)))}
+		return &model.DMARCRecord{Error: utils.PtrTo(dmarcLookupFailure + formatDNSError(discovery.Err))}
 	}
 }
 
@@ -284,7 +288,13 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 
 	if dmarc == nil || !dmarc.Valid {
 		c := checkScore{score: 100}
-		if dmarc == nil || dmarc.Record == nil {
+		if dmarc != nil && strings.HasPrefix(utils.Deref(dmarc.Error), dmarcLookupFailure) {
+			// As for SPF: the record may well be there, but no receiver
+			// failing to read it either can apply it
+			c.cap(0, newIssue(model.IssueTypeDmarcMissing, model.IssueSeverityHigh, domain,
+				fmt.Sprintf("The DMARC record of %s could not be looked up (%s): receivers in the same situation can neither pass nor fail its mail.", domain, strings.TrimPrefix(*dmarc.Error, dmarcLookupFailure)),
+				fmt.Sprintf("Check that the DNS servers of %s answer for _dmarc.%s and the names above it, then test again.", domain, domain)))
+		} else if dmarc == nil || dmarc.Record == nil {
 			c.cap(0, newIssue(model.IssueTypeDmarcMissing, model.IssueSeverityHigh, domain,
 				fmt.Sprintf("%s publishes no DMARC policy. Gmail and Yahoo require one from bulk senders.", domain),
 				fmt.Sprintf(`Publish a TXT record at _dmarc.%s, starting with "v=DMARC1; p=none; rua=mailto:<address>" to collect reports, then move to p=quarantine and p=reject once all your mail passes.`, domain)))

@@ -694,6 +694,19 @@ func TestDomainExistence(t *testing.T) {
 	}
 }
 
+func TestDMARCLookupFailure(t *testing.T) {
+	analyzer := newMockAnalyzer(nil, map[string]error{"_dmarc.example.com": fmt.Errorf("SERVFAIL")})
+	rec := analyzer.checkDMARCRecord("mail.example.com", domainExistence(nil))
+
+	score, issues := analyzer.calculateDMARCScore(&model.DNSResults{FromDomain: "mail.example.com", DmarcRecord: rec})
+	if score != 0 || len(issues) != 1 {
+		t.Fatalf("score = %d, issues = %v, want 0 and one issue", score, issues)
+	}
+	if message := issues[0].Message; !strings.Contains(message, "could not be looked up") || strings.Contains(message, "publishes no DMARC policy") {
+		t.Errorf("message = %q, want it to say the lookup failed, not that there is no record", message)
+	}
+}
+
 func TestCheckDMARCRecordIgnoresOtherTXT(t *testing.T) {
 	analyzer := newMockAnalyzer(map[string][]string{
 		"_dmarc.example.com": {"unrelated=1", "v=DMARC1; p=reject"},
