@@ -50,7 +50,7 @@
 // The grammar of section 4.8, and the URI rule of RFC 3986 it imports, are
 // written by hand, one function per rule. The tests check them against the
 // grammars as the RFCs publish them, read by an ABNF interpreter: on strings
-// derived from each rule, and on mutations of them. The two only part where
+// derived from each rule, and on mutations of them. They only part ways where
 // the readings above apply: a value of whitespace alone, which the package
 // reads as no value, and whitespace ending the record.
 //
