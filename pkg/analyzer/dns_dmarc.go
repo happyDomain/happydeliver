@@ -26,397 +26,215 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/url"
-	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/utils"
+	"git.happydns.org/happyDeliver/pkg/dmarc"
 	"git.happydns.org/happyDeliver/pkg/domainname"
 )
 
-var dmarcPolicyStrength = map[string]int{"none": 0, "quarantine": 1, "reject": 2}
-
-// errMultipleDMARCRecords says a domain publishes several DMARC records: they
-// are all discarded, and the tree walk goes on above it (RFC 9989 section
-// 4.10, steps 2 and 6).
-var errMultipleDMARCRecords = errors.New("multiple DMARC records")
-
-// dmarcMultipleRecordsError is what a record reports when the records so
-// discarded were all the walk found.
+// dmarcMultipleRecordsError is what a record reports when the walk found
+// nothing but records discarded for being several at one name (RFC 9989
+// section 4.10, steps 2 and 6).
 const dmarcMultipleRecordsError = "Multiple DMARC records found, so receivers discard all of them, and no other record applies"
 
-// lookupDMARCAt queries _dmarc.<domain> and returns the raw DMARC1 TXT record.
-// notFound=true means no record exists (NXDOMAIN or empty); false means a real DNS error occurred.
-// With errMultipleDMARCRecords, the first of them is returned along, for the
-// report to show.
-func (d *DNSAnalyzer) lookupDMARCAt(domain string) (record string, notFound bool, err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), d.Timeout)
+// dmarcResolver gives pkg/dmarc the TXT lookups of the analyzer, each within
+// its timeout, a name without records being no error to it.
+type dmarcResolver struct {
+	d *DNSAnalyzer
+}
+
+func (r dmarcResolver) LookupTXT(ctx context.Context, name string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.d.Timeout)
 	defer cancel()
 
-	txtRecords, lookupErr := d.resolver.LookupTXT(ctx, fmt.Sprintf("_dmarc.%s", domain))
-	if lookupErr != nil {
-		if dnsErr, ok := lookupErr.(*net.DNSError); ok && dnsErr.IsNotFound {
-			return "", true, nil
-		}
-		return "", false, lookupErr
+	txts, err := r.d.resolver.LookupTXT(ctx, name)
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+		return nil, nil
 	}
-
-	var records []string
-	for _, txt := range txtRecords {
-		if strings.HasPrefix(txt, "v=DMARC1") {
-			records = append(records, txt)
-		}
-	}
-	switch len(records) {
-	case 0:
-		return "", true, nil
-	case 1:
-		return records[0], false, nil
-	default:
-		return records[0], false, errMultipleDMARCRecords
-	}
+	return txts, err
 }
 
-// parseDMARCTags splits a DMARC record into a tag→value map. Tag names are
-// case-sensitive, as in the DKIM tag lists the record takes its syntax from
-// (RFC 9989 section 4.7, RFC 6376 section 3.2): P= is an unknown tag, not p=.
-// The keywords in the values ignore case, as ABNF literals do (RFC 9989
-// section 4.8); the reporting URIs keep theirs.
-func parseDMARCTags(record string) map[string]string {
-	tags := make(map[string]string)
-	for name, value := range parseDKIMTags(record) {
-		if name != "rua" && name != "ruf" {
-			value = strings.ToLower(value)
-		}
-		tags[name] = value
-	}
-	return tags
+// dmarcWalker returns a walker for one analysis, which its DNS Tree Walks
+// share.
+func (d *DNSAnalyzer) dmarcWalker() *dmarc.Walker {
+	return dmarc.NewWalker(dmarcResolver{d})
 }
 
-// duplicateDMARCTag returns the first tag a record holds twice, or "". Such a
-// tag list is invalid as a whole (RFC 6376 section 3.2, whose syntax RFC 9989
-// section 4.7 takes).
-func duplicateDMARCTag(record string) string {
-	seen := make(map[string]bool)
-	for _, part := range strings.Split(record, ";") {
-		name, _, found := strings.Cut(part, "=")
-		if !found {
-			continue
-		}
-		name = strings.TrimSpace(name)
-		if seen[name] {
-			return name
-		}
-		seen[name] = true
-	}
-	return ""
-}
-
-// dmarcTagNames are the tags RFC 7489 and RFC 9989 define.
-var dmarcTagNames = []string{"v", "p", "sp", "np", "adkim", "aspf", "fo", "rua", "ruf", "t", "psd", "pct", "rf", "ri"}
-
-// miscasedDMARCTags returns the tags a record writes in a case other than their
-// own, such as P= for p=, sorted. RFC 7489 spells the tag names as ABNF
-// literals, which ignore case, so it read them as the tag; RFC 9989 no longer
-// does, leaving the case-sensitive DKIM tag names, so they are unknown tags.
-func miscasedDMARCTags(tags map[string]string) (miscased []string) {
-	for name := range tags {
-		if lower := strings.ToLower(name); lower != name && slices.Contains(dmarcTagNames, lower) {
-			miscased = append(miscased, name)
-		}
-	}
-	slices.Sort(miscased)
-	return miscased
-}
-
-// dmarcReportURI is the shape of a reporting URI: a scheme, what follows it, and
-// the size limit RFC 7489 allowed after a "!", which RFC 9989 section 4.8 keeps
-// as obsolete syntax to be ignored.
-var dmarcReportURI = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*:[^\s!]+)(![0-9]+[kKmMgGtT]?)?$`)
-
-// validDMARCReportURI reports whether uri can receive reports: a syntactically
-// valid URI, holding an address when it is a mailto: one.
-func validDMARCReportURI(uri string) bool {
-	match := dmarcReportURI.FindStringSubmatch(uri)
-	if match == nil {
-		return false
-	}
-
-	parsed, err := url.Parse(match[1])
-	if err != nil {
-		return false
-	}
-	if strings.EqualFold(parsed.Scheme, "mailto") {
-		local, domain, found := strings.Cut(parsed.Opaque, "@")
-		return found && local != "" && domain != ""
-	}
-	return true
-}
-
-// dmarcReportURIs splits the comma-separated value of a rua= or ruf= tag.
-func dmarcReportURIs(value string) []string {
-	var uris []string
-	for _, uri := range strings.Split(value, ",") {
-		if uri = strings.TrimSpace(uri); uri != "" {
-			uris = append(uris, uri)
-		}
-	}
-	return uris
-}
-
-// invalidDMARCReportURIs returns the entries of rua= and ruf= that cannot
-// receive reports.
-func invalidDMARCReportURIs(tags map[string]string) (invalid []string) {
-	for _, tag := range []string{"rua", "ruf"} {
-		for _, uri := range dmarcReportURIs(tags[tag]) {
-			if !validDMARCReportURI(uri) {
-				invalid = append(invalid, uri)
-			}
-		}
-	}
-	return invalid
-}
-
-// parseDMARCRecord parses a raw DMARC TXT record into a DMARCRecord model.
-func (d *DNSAnalyzer) parseDMARCRecord(foundDomain, rawRecord string) *model.DMARCRecord {
-	tags := parseDMARCTags(rawRecord)
-
-	// Policy
-	policy := "unknown"
-	switch tags["p"] {
-	case "none", "quarantine", "reject":
-		policy = tags["p"]
-	}
-
-	// SPF alignment (default: relaxed)
-	spfAlignment := utils.PtrTo(model.DMARCRecordSpfAlignmentRelaxed)
-	if tags["aspf"] == "s" {
-		spfAlignment = utils.PtrTo(model.DMARCRecordSpfAlignmentStrict)
-	}
-
-	// DKIM alignment (default: relaxed)
-	dkimAlignment := utils.PtrTo(model.DMARCRecordDkimAlignmentRelaxed)
-	if tags["adkim"] == "s" {
-		dkimAlignment = utils.PtrTo(model.DMARCRecordDkimAlignmentStrict)
-	}
-
-	// Subdomain policy
-	var subdomainPolicy *model.DMARCRecordSubdomainPolicy
-	switch tags["sp"] {
-	case "none", "quarantine", "reject":
-		subdomainPolicy = utils.PtrTo(model.DMARCRecordSubdomainPolicy(tags["sp"]))
-	}
-
-	// Non-existent subdomain policy (DMARCbis np=)
-	var nonexistentSubdomainPolicy *model.DMARCRecordNonexistentSubdomainPolicy
-	switch tags["np"] {
-	case "none", "quarantine", "reject":
-		nonexistentSubdomainPolicy = utils.PtrTo(model.DMARCRecordNonexistentSubdomainPolicy(tags["np"]))
-	}
-
-	// Percentage (pct=, deprecated in DMARCbis)
-	var percentage *int
-	if pctStr, ok := tags["pct"]; ok {
-		if pct, err := strconv.Atoi(pctStr); err == nil && pct >= 0 && pct <= 100 {
-			percentage = &pct
-		}
-	}
-
-	// Test mode (DMARCbis t=)
-	var testMode *bool
-	if t, ok := tags["t"]; ok {
-		v := t == "y"
-		testMode = &v
-	}
-
-	// PSD (DMARCbis psd=)
-	var psd *model.DMARCRecordPsd
-	switch tags["psd"] {
-	case "y", "n", "u":
-		psd = utils.PtrTo(model.DMARCRecordPsd(tags["psd"]))
-	}
-
-	rec := &model.DMARCRecord{
-		Domain:                     &foundDomain,
-		Record:                     &rawRecord,
-		Policy:                     utils.PtrTo(model.DMARCRecordPolicy(policy)),
-		SubdomainPolicy:            subdomainPolicy,
-		NonexistentSubdomainPolicy: nonexistentSubdomainPolicy,
-		Percentage:                 percentage,
-		TestMode:                   testMode,
-		Psd:                        psd,
-		SpfAlignment:               spfAlignment,
-		DkimAlignment:              dkimAlignment,
-	}
-	if percentage != nil {
-		rec.DeprecatedPct = utils.PtrTo(true)
-	}
-	if _, ok := tags["rf"]; ok {
-		rec.DeprecatedRf = utils.PtrTo(true)
-	}
-	if _, ok := tags["ri"]; ok {
-		rec.DeprecatedRi = utils.PtrTo(true)
-	}
-
-	if invalid := invalidDMARCReportURIs(tags); len(invalid) > 0 {
-		rec.InvalidReportUris = &invalid
-	}
-	if miscased := miscasedDMARCTags(tags); len(miscased) > 0 {
-		rec.MiscasedTags = &miscased
-	}
-
-	if tag := duplicateDMARCTag(rawRecord); tag != "" {
-		rec.Valid = false
-		rec.Error = utils.PtrTo(fmt.Sprintf("The %s= tag appears more than once, so receivers ignore the record", tag))
-		return rec
-	}
-
-	d.checkDMARCReportDestinations(rec, tags)
-
-	if !d.validateDMARC(rawRecord) {
-		rec.Valid = false
-		rec.Error = utils.PtrTo("DMARC record appears malformed")
-		if problem := dmarcPolicyProblem(tags); problem != "" {
-			rec.Error = utils.PtrTo(fmt.Sprintf("%s and rua= holds no valid address, so receivers ignore the record", problem))
-		}
-		return rec
-	}
-
-	rec.Valid = true
-	if _, hasPolicy := tags["p"]; !hasPolicy {
-		rec.Policy = utils.PtrTo(model.DMARCRecordPolicy("none"))
-	}
-	if problem := dmarcPolicyProblem(tags); problem != "" {
-		rec.Policy = utils.PtrTo(model.DMARCRecordPolicy("none"))
-		rec.Error = utils.PtrTo(fmt.Sprintf("%s, so receivers treat the record as p=none", problem))
+// checkDMARCRecord discovers the DMARC record applying to a domain (RFC 9989
+// section 4.10.1).
+func (d *DNSAnalyzer) checkDMARCRecord(domain string) *model.DMARCRecord {
+	discovery := d.dmarcWalker().Discover(context.Background(), domain)
+	rec := dmarcRecordModel(discovery)
+	if discovery.Record != nil {
+		d.checkDMARCReportDestinations(rec, dmarcTagMap(discovery.Record))
 	}
 	return rec
 }
 
-// walkDNSForDMARC implements the DMARCbis DNS Tree Walk algorithm (Section 4.10).
-// It queries _dmarc.<domain> and walks up the label hierarchy until a valid DMARC
-// record is found or all labels are exhausted. Maximum 8 DNS queries per message.
-// For domains with ≥8 labels, after the initial miss the walk jumps to the 7-label
-// suffix before resuming normally (to stay within the 8-query budget).
-// Single-label (TLD) records are only accepted when they carry psd=y.
-func (d *DNSAnalyzer) walkDNSForDMARC(domain string) (record, foundDomain string, err error) {
-	labels := strings.Split(domainname.Normalize(domain), ".")
-	n := len(labels)
-
-	// Where records were discarded for being several, should nothing else apply
-	var discarded, discardedAt string
-
-	for i, queries := 0, 0; i < n && queries < 8; i, queries = i+1, queries+1 {
-		current := strings.Join(labels[i:], ".")
-
-		raw, notFound, lookupErr := d.lookupDMARCAt(current)
-		if errors.Is(lookupErr, errMultipleDMARCRecords) {
-			if discardedAt == "" {
-				discarded, discardedAt = raw, current
-			}
-			raw, notFound, lookupErr = "", true, nil
-		}
-		if lookupErr != nil {
-			return "", "", lookupErr
-		}
-		if !notFound {
-			// Single-label (TLD) records are only used when the record explicitly opts in.
-			if !strings.Contains(current, ".") {
-				if d.extractDMARCPSDValue(raw) != "y" {
-					break
+// dmarcRecordModel turns a policy discovery into the model. Without a record,
+// a record the walk could not use is shown instead, as the reason there is
+// none.
+func dmarcRecordModel(discovery dmarc.Discovery) *model.DMARCRecord {
+	switch {
+	case discovery.Record != nil:
+		return dmarcModel(discovery.PolicyDomain, discovery.Record.Raw, discovery.Record, nil)
+	case errors.Is(discovery.Err, dmarc.ErrNoRecord):
+		for _, lookup := range discovery.Walk.Lookups {
+			switch lookup.Outcome {
+			case dmarc.OutcomeDiscarded:
+				return &model.DMARCRecord{
+					Domain: utils.PtrTo(lookup.Domain),
+					Record: utils.PtrTo(lookup.Candidates[0]),
+					Error:  utils.PtrTo(dmarcMultipleRecordsError),
 				}
+			case dmarc.OutcomeInvalid:
+				return dmarcModel(lookup.Domain, lookup.Candidates[0], nil, lookup.Err)
 			}
-			return raw, current, nil
 		}
-
-		// DMARCbis §4.10: after missing on a ≥8-label domain, shortcut to the
-		// 7-label suffix for the next query rather than stepping one label at a time.
-		if i == 0 && n >= 8 {
-			i = n - 8 // the outer i++ will land at n-7 (7 labels from the right)
-		}
+		return &model.DMARCRecord{Error: utils.PtrTo("No DMARC record found")}
+	default:
+		return &model.DMARCRecord{Error: utils.PtrTo(fmt.Sprintf("Failed to lookup DMARC record: %s", formatDNSError(discovery.Err)))}
 	}
-
-	if discardedAt != "" {
-		return discarded, discardedAt, errMultipleDMARCRecords
-	}
-	return "", "", nil
 }
 
-// checkDMARCRecord looks up and validates the DMARC record for a domain using
-// the DMARCbis DNS Tree Walk algorithm (Section 4.10), which supersedes the
-// RFC 7489 PSL-based organizational domain lookup and the RFC 9091 PSD DMARC
-// experimental fallback.
-func (d *DNSAnalyzer) checkDMARCRecord(domain string) *model.DMARCRecord {
-	raw, foundDomain, err := d.walkDNSForDMARC(domain)
-	if errors.Is(err, errMultipleDMARCRecords) {
-		return &model.DMARCRecord{
-			Domain: &foundDomain,
-			Record: &raw,
-			Valid:  false,
-			Error:  utils.PtrTo(dmarcMultipleRecordsError),
-		}
+// parseDMARCRecord reads a record into the model without walking the DNS tree.
+func (d *DNSAnalyzer) parseDMARCRecord(foundDomain, rawRecord string) *model.DMARCRecord {
+	r, err := dmarc.Parse(rawRecord)
+	rec := dmarcModel(foundDomain, rawRecord, r, err)
+	if err == nil {
+		d.checkDMARCReportDestinations(rec, dmarcTagMap(r))
 	}
-	if err != nil {
-		return &model.DMARCRecord{
-			Valid: false,
-			Error: utils.PtrTo(fmt.Sprintf("Failed to lookup DMARC record: %s", formatDNSError(err))),
-		}
-	}
-	if foundDomain == "" {
-		return &model.DMARCRecord{
-			Valid: false,
-			Error: utils.PtrTo("No DMARC record found"),
-		}
-	}
-	return d.parseDMARCRecord(foundDomain, raw)
+	return rec
 }
 
-// extractDMARCPSDValue returns the raw psd= value ("y", "n", "u") or "" if absent.
-// Used during DNS Tree Walk before full record parsing.
-func (d *DNSAnalyzer) extractDMARCPSDValue(record string) string {
-	v := parseDMARCTags(record)["psd"]
-	switch v {
-	case "y", "n", "u":
-		return v
+// dmarcTagMap gives the tags of a record by name, as written.
+func dmarcTagMap(r *dmarc.Record) map[string]string {
+	tags := make(map[string]string, len(r.Tags))
+	for _, tag := range r.Tags {
+		tags[tag.Name] = tag.Value
+	}
+	return tags
+}
+
+// dmarcModel builds the model from what dmarc.Parse made of raw: err, when
+// set, is why raw is no valid record.
+func dmarcModel(domain, raw string, r *dmarc.Record, err error) *model.DMARCRecord {
+	rec := &model.DMARCRecord{
+		Domain: &domain,
+		Record: &raw,
+		Policy: utils.PtrTo(model.DMARCRecordPolicy("unknown")),
+	}
+
+	var duplicate *dmarc.DuplicateTagError
+	switch {
+	case errors.As(err, &duplicate):
+		rec.Error = utils.PtrTo(fmt.Sprintf("The %s= tag appears more than once, so receivers ignore the record", duplicate.Name))
+		return rec
+	case err != nil:
+		rec.Error = utils.PtrTo("DMARC record appears malformed")
+		return rec
+	}
+
+	if r.Policy != nil {
+		rec.Policy = utils.PtrTo(model.DMARCRecordPolicy(*r.Policy))
+	}
+	if r.SubdomainPolicy != nil {
+		rec.SubdomainPolicy = utils.PtrTo(model.DMARCRecordSubdomainPolicy(*r.SubdomainPolicy))
+	}
+	if r.NonexistentSubdomainPolicy != nil {
+		rec.NonexistentSubdomainPolicy = utils.PtrTo(model.DMARCRecordNonexistentSubdomainPolicy(*r.NonexistentSubdomainPolicy))
+	}
+	if r.Has("t") {
+		rec.TestMode = utils.PtrTo(r.TestMode)
+	}
+	if r.Has("psd") && !hasDMARCDiagnostic(r, "psd") {
+		rec.Psd = utils.PtrTo(model.DMARCRecordPsd(r.PSD))
+	}
+	rec.SpfAlignment = utils.PtrTo(model.DMARCRecordSpfAlignment(map[dmarc.Alignment]string{dmarc.AlignmentRelaxed: "relaxed", dmarc.AlignmentStrict: "strict"}[r.SPFAlignment]))
+	rec.DkimAlignment = utils.PtrTo(model.DMARCRecordDkimAlignment(map[dmarc.Alignment]string{dmarc.AlignmentRelaxed: "relaxed", dmarc.AlignmentStrict: "strict"}[r.DKIMAlignment]))
+
+	for _, tag := range r.Historic {
+		switch tag.Name {
+		case "pct":
+			if pct, err := strconv.Atoi(tag.Value); err == nil && pct >= 0 && pct <= 100 {
+				rec.Percentage = &pct
+				rec.DeprecatedPct = utils.PtrTo(true)
+			}
+		case "rf":
+			rec.DeprecatedRf = utils.PtrTo(true)
+		case "ri":
+			rec.DeprecatedRi = utils.PtrTo(true)
+		}
+	}
+
+	var invalid []string
+	for _, diagnostic := range r.Diagnostics {
+		if diagnostic.Tag == "rua" || diagnostic.Tag == "ruf" {
+			invalid = append(invalid, diagnostic.Value)
+		}
+	}
+	if len(invalid) > 0 {
+		rec.InvalidReportUris = &invalid
+	}
+	// Tags RFC 7489 read whatever their case, which RFC 9989 no longer does
+	for _, tag := range r.Unknown {
+		if tag.Resembles() != "" {
+			rec.MiscasedTags = utils.PtrTo(append(utils.Deref(rec.MiscasedTags), tag.Name))
+		}
+	}
+
+	// A record without a valid policy, or with an invalid sp or np, only
+	// stands on a valid rua URI, as a p=none one (RFC 9989 section 4.10.1)
+	if r.HasValidPolicy() {
+		rec.Valid = true
+		return rec
+	}
+	problem := dmarcPolicyProblem(r)
+	if r.HasValidAggregateReportURI() {
+		rec.Valid = true
+		rec.Policy = utils.PtrTo(model.DMARCRecordPolicy("none"))
+		if problem != "" {
+			rec.Error = utils.PtrTo(problem + ", so receivers treat the record as p=none")
+		}
+		return rec
+	}
+	rec.Error = utils.PtrTo("DMARC record appears malformed")
+	if problem != "" {
+		rec.Error = utils.PtrTo(problem + " and rua= holds no valid address, so receivers ignore the record")
+	}
+	return rec
+}
+
+// dmarcPolicyProblem says which policy tag of r is invalid, or "".
+func dmarcPolicyProblem(r *dmarc.Record) string {
+	for _, diagnostic := range r.Diagnostics {
+		for _, tag := range r.InvalidPolicyTags() {
+			if diagnostic.Tag == tag {
+				return fmt.Sprintf("%s=%s is not a DMARC policy", tag, diagnostic.Value)
+			}
+		}
 	}
 	return ""
 }
 
-// dmarcPolicyProblem says what is wrong with the policies of a record, or "" if
-// they are fine. A record without p= has no problem of its own: see validateDMARC.
-func dmarcPolicyProblem(tags map[string]string) string {
-	for _, tag := range []string{"p", "sp", "np"} {
-		if value, found := tags[tag]; found {
-			if _, known := dmarcPolicyStrength[value]; !known {
-				return fmt.Sprintf("%s=%s is not a DMARC policy", tag, value)
-			}
+// hasDMARCDiagnostic reports whether the value of a tag of r is invalid.
+func hasDMARCDiagnostic(r *dmarc.Record, tag string) bool {
+	for _, diagnostic := range r.Diagnostics {
+		if diagnostic.Tag == tag {
+			return true
 		}
 	}
-	return ""
+	return false
 }
 
-// hasValidDMARCReportURI reports whether rua= holds a URI that can receive reports.
-func hasValidDMARCReportURI(tags map[string]string) bool {
-	return slices.ContainsFunc(dmarcReportURIs(tags["rua"]), validDMARCReportURI)
-}
-
-// validateDMARC performs basic DMARC record validation.
-// A record with no p= tag, or with an invalid p=, sp= or np= tag, only stands
-// on a valid rua=, which makes it a p=none record (RFC 9989 section 4.10.1).
-func (d *DNSAnalyzer) validateDMARC(record string) bool {
-	if !strings.HasPrefix(record, "v=DMARC1") {
-		return false
-	}
-
-	tags := parseDMARCTags(record)
-	if _, hasPolicy := tags["p"]; !hasPolicy || dmarcPolicyProblem(tags) != "" {
-		return hasValidDMARCReportURI(tags)
-	}
-
-	return true
+// policyStrength orders the policies, from none to reject; any other value
+// counts as none.
+func policyStrength(policy string) int {
+	return dmarc.Policy(policy).Strength()
 }
 
 // calculateDMARCScore scores the DMARC policy of the From domain. A sound
@@ -466,9 +284,11 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 	}
 
 	// A subdomain without a record of its own falls under the record of its
-	// organizational domain, whose sp= applies to it rather than p=.
+	// organizational domain, whose sp= applies to it rather than p=. The
+	// record is found under the A-labels of the From domain, which may be
+	// written in U-labels.
 	inherited := results.FromDomain != "" && dmarc.Domain != nil &&
-		domainname.Normalize(*dmarc.Domain) != domainname.Normalize(results.FromDomain)
+		domainname.ASCII(*dmarc.Domain) != domainname.ASCII(results.FromDomain)
 	// tag names the tag the applied policy comes from, for the messages to
 	// point at the one to change.
 	tag := "p"
@@ -516,7 +336,7 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 	effectiveSubPolicy := effectivePolicy
 	if dmarc.SubdomainPolicy != nil && !inherited {
 		effectiveSubPolicy = string(*dmarc.SubdomainPolicy)
-		if dmarcPolicyStrength[effectiveSubPolicy] < dmarcPolicyStrength[effectivePolicy] {
+		if policyStrength(effectiveSubPolicy) < policyStrength(effectivePolicy) {
 			c.deduct(30, newIssue(model.IssueTypeDmarcSpWeaker, model.IssueSeverityLow, domain,
 				fmt.Sprintf("sp=%s is weaker than the %s policy applied to the domain.", effectiveSubPolicy, effectivePolicy),
 				fmt.Sprintf("Set sp=%s, or remove sp= so subdomains inherit the main policy.", policy)))
@@ -526,7 +346,7 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 	// Non-existent subdomain policy (np tag, DMARCbis): same, against the subdomain policy
 	if dmarc.NonexistentSubdomainPolicy != nil {
 		np := string(*dmarc.NonexistentSubdomainPolicy)
-		if dmarcPolicyStrength[np] < dmarcPolicyStrength[effectiveSubPolicy] {
+		if policyStrength(np) < policyStrength(effectiveSubPolicy) {
 			c.deduct(30, newIssue(model.IssueTypeDmarcNpWeaker, model.IssueSeverityLow, domain,
 				fmt.Sprintf("np=%s is weaker than the %s policy applied to existing subdomains, though spoofing a subdomain that does not exist is the easier attack.", np, effectiveSubPolicy),
 				fmt.Sprintf("Set np=%s, or remove np= so they inherit it.", effectiveSubPolicy)))

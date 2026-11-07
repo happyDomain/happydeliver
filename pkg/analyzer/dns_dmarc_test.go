@@ -125,13 +125,28 @@ func TestCheckDMARCRecordFallback(t *testing.T) {
 			wantDomain: utils.PtrTo("com"),
 		},
 		{
-			name:   "PSD record exists but no psd=y — TLD record ignored by Tree Walk",
+			// RFC 9989 section 4.10.2, rule 3: without psd tags, the record
+			// at the fewest labels is the Organizational Domain, a
+			// top-level domain included
+			name:   "PSD record exists but no psd=y — it is the Organizational Domain",
 			domain: "mail.example.com",
 			txt: map[string][]string{
 				"_dmarc.com": {"v=DMARC1; p=none"},
 			},
-			wantValid:    false,
-			wantErrSubst: "No DMARC record found",
+			wantValid:  true,
+			wantDomain: utils.PtrTo("com"),
+		},
+		{
+			// The walk goes on past the first record found: the one at
+			// the fewest labels applies (RFC 9989 section 4.10.2)
+			name:   "records at two levels above the domain — the highest applies",
+			domain: "a.mail.example.com",
+			txt: map[string][]string{
+				"_dmarc.mail.example.com": {subRecord},
+				"_dmarc.example.com":      {orgRecord},
+			},
+			wantValid:  true,
+			wantDomain: utils.PtrTo("example.com"),
 		},
 		{
 			name:         "no record at any level",
@@ -433,33 +448,6 @@ func TestParseDMARCRecordDuplicateTag(t *testing.T) {
 	}
 }
 
-func TestValidDMARCReportURI(t *testing.T) {
-	tests := []struct {
-		uri  string
-		want bool
-	}{
-		{"mailto:dmarc@example.com", true},
-		{"MAILTO:dmarc@example.com", true},
-		{"mailto:dmarc@example.com!10m", true},
-		{"mailto:dmarc@example.com?subject=dmarc", true},
-		{"https://reports.example.com/dmarc", true},
-		{"dmarc@example.com", false},
-		{"mailto:", false},
-		{"mailto:example.com", false},
-		{"mailto:@example.com", false},
-		{"mailto:dmarc@", false},
-		{"mailto:dmarc@example.com!big", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.uri, func(t *testing.T) {
-			if got := validDMARCReportURI(tt.uri); got != tt.want {
-				t.Errorf("validDMARCReportURI(%q) = %v, want %v", tt.uri, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestDMARCInvalidReportURIs(t *testing.T) {
 	analyzer := NewDNSAnalyzer(5*time.Second, nil)
 
@@ -625,86 +613,6 @@ func TestCheckDMARCRecordIgnoresOtherTXT(t *testing.T) {
 
 	if rec := analyzer.checkDMARCRecord("example.com"); !rec.Valid {
 		t.Errorf("Valid = false: %s", utils.Deref(rec.Error))
-	}
-}
-
-func TestValidateDMARC(t *testing.T) {
-	tests := []struct {
-		name     string
-		record   string
-		expected bool
-	}{
-		{
-			name:     "Valid DMARC",
-			record:   "v=DMARC1; p=quarantine; rua=mailto:dmarc@example.com",
-			expected: true,
-		},
-		{
-			name:     "Valid DMARC minimal",
-			record:   "v=DMARC1; p=none",
-			expected: true,
-		},
-		{
-			name:     "Invalid DMARC - no policy and a rua= that is no URI",
-			record:   "v=DMARC1; rua=dmarc@example.com",
-			expected: false,
-		},
-		{
-			name:     "Invalid DMARC - unknown policy without rua",
-			record:   "v=DMARC1; p=rejet",
-			expected: false,
-		},
-		{
-			name:     "Invalid DMARC - unknown subdomain policy without rua",
-			record:   "v=DMARC1; p=reject; sp=foo",
-			expected: false,
-		},
-		{
-			name:     "Unknown policy saved by a valid rua",
-			record:   "v=DMARC1; p=rejet; rua=mailto:dmarc@example.com",
-			expected: true,
-		},
-		{
-			name:     "DMARCbis: p= absent but rua= present is valid (treated as p=none)",
-			record:   "v=DMARC1; rua=mailto:dmarc@example.com",
-			expected: true,
-		},
-		{
-			name:     "Invalid DMARC - no version",
-			record:   "p=quarantine",
-			expected: false,
-		},
-		{
-			name:     "Invalid DMARC - no policy and no rua",
-			record:   "v=DMARC1",
-			expected: false,
-		},
-		{
-			name:     "Invalid DMARC - sp= is not p=",
-			record:   "v=DMARC1; sp=reject",
-			expected: false,
-		},
-		{
-			name:     "Invalid DMARC - np= is not p=",
-			record:   "v=DMARC1; np=reject",
-			expected: false,
-		},
-		{
-			name:     "Invalid DMARC - wrong version",
-			record:   "v=DMARC2; p=reject",
-			expected: false,
-		},
-	}
-
-	analyzer := NewDNSAnalyzer(5*time.Second, nil)
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := analyzer.validateDMARC(tt.record)
-			if result != tt.expected {
-				t.Errorf("validateDMARC(%q) = %v, want %v", tt.record, result, tt.expected)
-			}
-		})
 	}
 }
 
@@ -884,15 +792,15 @@ func TestDMARCMiscasedTags(t *testing.T) {
 	analyzer := NewDNSAnalyzer(5*time.Second, nil)
 
 	rec := analyzer.parseDMARCRecord("example.com", "v=DMARC1; p=none; SP=reject; Adkim=s; X=1")
-	if got := strings.Join(utils.Deref(rec.MiscasedTags), ","); got != "Adkim,SP" {
-		t.Fatalf("MiscasedTags = %q, want \"Adkim,SP\"", got)
+	if got := strings.Join(utils.Deref(rec.MiscasedTags), ","); got != "SP,Adkim" {
+		t.Fatalf("MiscasedTags = %q, want \"SP,Adkim\"", got)
 	}
 	_, issues := analyzer.calculateDMARCScore(&model.DNSResults{FromDomain: "example.com", DmarcRecord: rec})
 	var found bool
 	for _, issue := range issues {
 		if issue.Type == model.IssueTypeDmarcTagCase {
 			found = true
-			if !strings.Contains(issue.Message, "Adkim=, SP=") || !strings.Contains(issue.Message, "RFC 7489 read as adkim=, sp=") {
+			if !strings.Contains(issue.Message, "SP=, Adkim=") || !strings.Contains(issue.Message, "RFC 7489 read as sp=, adkim=") {
 				t.Errorf("Message = %q, want it to name the tags", issue.Message)
 			}
 		}

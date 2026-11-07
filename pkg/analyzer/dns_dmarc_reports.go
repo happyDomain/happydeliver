@@ -172,3 +172,37 @@ func dmarcReportIssues(c *checkScore, dmarc *model.DMARCRecord, domain string) {
 			fmt.Sprintf(`Ask the operator of %s to publish %s._report._dmarc.%s IN TXT "v=DMARC1", or send the reports to an address in your own domain.`, target, domain, target)))
 	}
 }
+
+// dmarcReportURIs splits the comma-separated value of a rua= or ruf= tag.
+func dmarcReportURIs(value string) []string {
+	var uris []string
+	for _, uri := range strings.Split(value, ",") {
+		if uri = strings.TrimSpace(uri); uri != "" {
+			uris = append(uris, uri)
+		}
+	}
+	return uris
+}
+
+// dmarcReportURI is the shape of a reporting URI: a scheme, what follows it, and
+// the size limit RFC 7489 section 6.2 allowed after a "!".
+var dmarcReportURI = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*:[^\s!]+)(![0-9]+[kKmMgGtT]?)?$`)
+
+// validDMARCReportURI reports whether uri can receive reports: a syntactically
+// valid URI, holding an address when it is a mailto: one.
+func validDMARCReportURI(uri string) bool {
+	match := dmarcReportURI.FindStringSubmatch(uri)
+	if match == nil {
+		return false
+	}
+
+	parsed, err := url.Parse(match[1])
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(parsed.Scheme, "mailto") {
+		local, domain, found := strings.Cut(parsed.Opaque, "@")
+		return found && local != "" && domain != ""
+	}
+	return true
+}
