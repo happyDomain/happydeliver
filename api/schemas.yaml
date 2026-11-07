@@ -476,6 +476,7 @@ components:
             - dmarc_np_weaker
             - dmarc_deprecated_tags
             - dmarc_report_uri_invalid
+            - dmarc_report_uri_unsupported
             - dmarc_no_rua
             - dmarc_report_unauthorized
             - dmarc_inherited
@@ -2069,6 +2070,11 @@ components:
           enum: [p, sp, np]
           description: Tag the applied policy comes from
           example: "sp"
+        report_uris:
+          type: array
+          description: "Every entry of the rua= and ruf= tags, and where reports to it stand (RFC 9989 section 4.7, RFC 9990 section 4)"
+          items:
+            $ref: '#/components/schemas/DMARCReportURI'
         tree_walk:
           type: array
           description: "Queries of the DNS Tree Walk from the From domain, in order (RFC 9989 section 4.10)"
@@ -2165,7 +2171,8 @@ components:
           description: >-
             One entry per rua or ruf destination: whether its URI is valid, and
             for one outside the organizational domain, whether the destination
-            agreed to receive the reports (RFC 7489 section 7.1).
+            agreed to receive the reports (RFC 7489 section 7.1). Superseded by
+            report_uris: only reports made before it carry this list.
         valid:
           type: boolean
           description: Whether the DMARC record is valid
@@ -2218,6 +2225,45 @@ components:
             for a destination within the organizational domain, which needs no
             authorization, and when the lookup failed, so that nothing is known.
           example: true
+
+    DMARCReportURI:
+      type: object
+      required:
+        - tag
+        - uri
+        - valid
+        - usable
+      properties:
+        tag:
+          type: string
+          enum: [rua, ruf]
+          description: Tag the entry comes from
+        uri:
+          type: string
+          description: The entry as written
+          example: "mailto:dmarc@example.com"
+        valid:
+          type: boolean
+          description: Whether the entry is a syntactically valid reporting URI
+        usable:
+          type: boolean
+          description: "Whether every receiver sending reports can use it: a mailto URI naming an address"
+        verification:
+          type: string
+          enum: [internal, authorized, unauthorized, undetermined]
+          description: "For a valid entry, whether reports may go to it: within the Organizational Domain of the record, or outside it and authorized by its host, not authorized, or not known to be (RFC 9990 section 4)"
+        verification_name:
+          type: string
+          description: "Name queried to verify a destination outside the Organizational Domain"
+          example: "example.com._report._dmarc.thirdparty.example.net"
+        override:
+          type: array
+          items:
+            type: string
+          description: URIs the destination asks reports to go to instead
+        error:
+          type: string
+          description: Why reports may not go to the destination
 
     DMARCTreeWalkStep:
       type: object

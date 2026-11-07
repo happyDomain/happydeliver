@@ -35,10 +35,10 @@ export const docs = {
     dmarcAlignment: rfc(9989, "DMARC identifier alignment", "4.4"),
     dmarcPolicy: rfc(9989, "DMARC policy record", "4.7"),
     dmarcTreeWalk: rfc(9989, "DNS Tree Walk", "4.10"),
+    dmarcExternalReports: rfc(9990, "Verifying external destinations", "4"),
     // RFC 9989 obsoletes it, but most guides and tools still cite it: the reader who knows
     // DMARC by this number finds it here.
     dmarcV1: rfc(7489, "DMARC v1, obsoleted by RFC 9989"),
-    dmarcExternalReports: rfc(7489, "Verifying external destinations", "7.1"),
     dmarcbis: {
         label: "RFC 9989 App. C.5",
         title: "Changes from DMARC v1 (pct=, rf=, ri= removed; t=, np=, psd= added)",
@@ -238,6 +238,7 @@ const issueDocs: Partial<Record<string, DocLink[]>> = {
     dmarc_np_weaker: [docs.dmarcbis],
     dmarc_deprecated_tags: [docs.dmarcbis],
     dmarc_report_uri_invalid: [docs.dmarcPolicy],
+    dmarc_report_uri_unsupported: [docs.dmarcPolicy],
     dmarc_no_rua: [docs.dmarcPolicy],
     dmarc_report_unauthorized: [docs.dmarcExternalReports],
     dmarc_inherited: [docs.dmarcPolicy],

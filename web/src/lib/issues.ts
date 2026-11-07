@@ -96,6 +96,7 @@ const issueLabels: Record<Issue["type"], string> = {
     dmarc_sp_weaker: "Subdomains are less protected than the domain",
     dmarc_np_weaker: "Non-existent subdomains are less protected",
     dmarc_report_uri_invalid: "DMARC reporting address is invalid",
+    dmarc_report_uri_unsupported: "Some receivers cannot use a DMARC reporting address",
     dmarc_tag_case: "DMARC tag name is not in lower case",
     dmarc_deprecated_tags: "DMARC record uses deprecated tags",
     dmarc_no_rua: "DMARC asks for no aggregate report",

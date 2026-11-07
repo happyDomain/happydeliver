@@ -52,7 +52,7 @@ func TestParseDMARCReportURI(t *testing.T) {
 	}
 }
 
-func TestDMARCReportDestinations(t *testing.T) {
+func TestDMARCReportDestinationsCharged(t *testing.T) {
 	f := &fakeResolver{txt: map[string][]string{
 		"_dmarc.example.com":                        {"v=DMARC1; p=reject; rua=mailto:agg@example.com,mailto:agg@ok.example.net; ruf=mailto:fail@nope.example.org,bad.example,https://reports.example.org/dmarc"},
 		"example.com._report._dmarc.ok.example.net": {"v=DMARC1"},
@@ -62,24 +62,25 @@ func TestDMARCReportDestinations(t *testing.T) {
 	if len(deref(rec.Rua)) != 2 || len(deref(rec.Ruf)) != 3 {
 		t.Fatalf("rua = %v, ruf = %v", deref(rec.Rua), deref(rec.Ruf))
 	}
-	byURI := map[string]model.DMARCReportDestination{}
-	for _, dest := range deref(rec.ReportAuthorizations) {
-		byURI[dest.Uri] = dest
+	byURI := map[string]model.DMARCReportURI{}
+	for _, uri := range deref(rec.ReportUris) {
+		byURI[uri.Uri] = uri
 	}
-	if dest := byURI["mailto:agg@example.com"]; !dest.Valid || utils.Deref(dest.External) || dest.Authorized != nil {
-		t.Errorf("own destination = %+v, want valid, internal, needing no authorization", dest)
+	verification := func(uri model.DMARCReportURI) string { return string(utils.Deref(uri.Verification)) }
+	if uri := byURI["mailto:agg@example.com"]; !uri.Valid || verification(uri) != "internal" {
+		t.Errorf("own destination = %+v, want valid, internal, needing no authorization", uri)
 	}
-	if dest := byURI["mailto:agg@ok.example.net"]; !utils.Deref(dest.External) || !utils.Deref(dest.Authorized) {
-		t.Errorf("authorized destination = %+v", dest)
+	if uri := byURI["mailto:agg@ok.example.net"]; verification(uri) != "authorized" {
+		t.Errorf("authorized destination = %+v", uri)
 	}
-	if dest := byURI["mailto:fail@nope.example.org"]; !utils.Deref(dest.External) || utils.Deref(dest.Authorized) {
-		t.Errorf("unauthorized destination = %+v", dest)
+	if uri := byURI["mailto:fail@nope.example.org"]; verification(uri) != "unauthorized" || utils.Deref(uri.VerificationName) != "example.com._report._dmarc.nope.example.org" {
+		t.Errorf("unauthorized destination = %+v", uri)
 	}
-	if dest := byURI["bad.example"]; dest.Valid || dest.Error == nil {
-		t.Errorf("destination without scheme = %+v, want invalid", dest)
+	if uri := byURI["bad.example"]; uri.Valid || uri.Verification != nil {
+		t.Errorf("destination without scheme = %+v, want invalid, not verified", uri)
 	}
-	if dest := byURI["https://reports.example.org/dmarc"]; !dest.Valid || dest.Domain != nil || dest.Authorized != nil {
-		t.Errorf("https destination = %+v, want valid, with no consent to check", dest)
+	if uri := byURI["https://reports.example.org/dmarc"]; !uri.Valid || uri.Usable {
+		t.Errorf("https destination = %+v, want valid, not usable by every receiver", uri)
 	}
 
 	score, issues := d.calculateDMARCScore(&model.DNSResults{FromDomain: "example.com", DmarcRecord: rec})
@@ -145,9 +146,9 @@ func TestDMARCReportDestinationLookupFailure(t *testing.T) {
 	}
 	d := newFakeAnalyzer(f)
 	rec := d.checkDMARCRecord("example.com", dmarc.ExistenceUnknown)
-	dests := deref(rec.ReportAuthorizations)
-	if len(dests) != 1 || !utils.Deref(dests[0].External) || dests[0].Authorized != nil {
-		t.Fatalf("destinations = %+v, want one external, its consent unknown", dests)
+	uris := deref(rec.ReportUris)
+	if len(uris) != 1 || utils.Deref(uris[0].Verification) != model.DMARCReportURIVerificationUndetermined {
+		t.Fatalf("destinations = %+v, want one external, its consent unknown", uris)
 	}
 	score, issues := d.calculateDMARCScore(&model.DNSResults{FromDomain: "example.com", DmarcRecord: rec})
 	if hasIssue(issues, model.IssueTypeDmarcReportUnauthorized) != nil || score != 105 {

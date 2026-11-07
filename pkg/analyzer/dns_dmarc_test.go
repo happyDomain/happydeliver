@@ -735,6 +735,39 @@ func TestDMARCRecordsDiscarded(t *testing.T) {
 	}
 }
 
+func TestDMARCReportDestinations(t *testing.T) {
+	analyzer := newMockAnalyzer(map[string][]string{
+		"_dmarc.example.com":                             {"v=DMARC1; p=reject; rua=mailto:dmarc@example.com,mailto:agg@reports.example.net,https://reports.example.com/dmarc; ruf=mailto:f@thirdparty.example.org"},
+		"example.com._report._dmarc.reports.example.net": {"v=DMARC1;"},
+	}, nil)
+
+	rec := analyzer.checkDMARCRecord("example.com", domainExistence(nil))
+	got := map[string]string{}
+	for _, uri := range utils.Deref(rec.ReportUris) {
+		got[uri.Uri] = string(utils.Deref(uri.Verification))
+	}
+	want := map[string]string{
+		"mailto:dmarc@example.com":          "internal",
+		"mailto:agg@reports.example.net":    "authorized",
+		"https://reports.example.com/dmarc": "internal",
+		"mailto:f@thirdparty.example.org":   "unauthorized",
+	}
+	for uri, status := range want {
+		if got[uri] != status {
+			t.Errorf("%s: verification %q, want %q", uri, got[uri], status)
+		}
+	}
+
+	_, issues := analyzer.calculateDMARCScore(&model.DNSResults{FromDomain: "example.com", DmarcRecord: rec})
+	var types []model.IssueType
+	for _, issue := range issues {
+		types = append(types, issue.Type)
+	}
+	if !slices.Equal(types, []model.IssueType{model.IssueTypeDmarcReportUnauthorized, model.IssueTypeDmarcReportUriUnsupported}) {
+		t.Errorf("issues = %v, want the unauthorized destination and the https URI", types)
+	}
+}
+
 func TestCheckDMARCRecordIgnoresOtherTXT(t *testing.T) {
 	analyzer := newMockAnalyzer(map[string][]string{
 		"_dmarc.example.com": {"unrelated=1", "v=DMARC1; p=reject"},

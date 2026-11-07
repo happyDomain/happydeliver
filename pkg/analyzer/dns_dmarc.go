@@ -72,11 +72,12 @@ func (d *DNSAnalyzer) dmarcWalker() *dmarc.Walker {
 // policy it applies to it (RFC 9989 section 4.10.1), which depends on whether
 // a subdomain exists.
 func (d *DNSAnalyzer) checkDMARCRecord(domain string, existence dmarc.Existence) *model.DMARCRecord {
-	discovery := d.dmarcWalker().Discover(context.Background(), domain)
+	walker := d.dmarcWalker()
+	discovery := walker.Discover(context.Background(), domain)
 	rec := dmarcRecordModel(discovery)
 	rec.TreeWalk = dmarcTreeWalkModel(discovery.Walk)
 	if discovery.Record != nil {
-		d.checkDMARCReportDestinations(rec, dmarcTagMap(discovery.Record))
+		rec.ReportUris = dmarcReportURIsModel(discovery.Record, walker.VerifyExternalDestinations(context.Background(), discovery))
 		rec.PolicySource = utils.PtrTo(model.DMARCRecordPolicySource(discovery.Source))
 		rec.OrganizationalDomain = utils.PtrTo(discovery.OrganizationalDomain)
 		if assessment := discovery.Assess(existence); assessment.Applies {
@@ -88,6 +89,45 @@ func (d *DNSAnalyzer) checkDMARCRecord(domain string, existence dmarc.Existence)
 		}
 	}
 	return rec
+}
+
+// dmarcReportURIsModel lists the rua and ruf entries of r, each with its
+// verification, which only valid entries get.
+func dmarcReportURIsModel(r *dmarc.Record, destinations []dmarc.ExternalDestination) *[]model.DMARCReportURI {
+	var uris []model.DMARCReportURI
+	for _, list := range []struct {
+		tag     string
+		entries []dmarc.ReportURI
+	}{{"rua", r.AggregateReportURIs}, {"ruf", r.FailureReportURIs}} {
+		for _, entry := range list.entries {
+			uri := model.DMARCReportURI{
+				Tag:    model.DMARCReportURITag(list.tag),
+				Uri:    entry.Raw,
+				Valid:  entry.Valid,
+				Usable: entry.Usable(),
+			}
+			for _, dest := range destinations {
+				if dest.Tag != list.tag || dest.URI.Raw != entry.Raw {
+					continue
+				}
+				uri.Verification = utils.PtrTo(model.DMARCReportURIVerification(dest.Status))
+				if dest.Name != "" {
+					uri.VerificationName = utils.PtrTo(dest.Name)
+				}
+				for _, o := range dest.Override {
+					uri.Override = utils.PtrTo(append(utils.Deref(uri.Override), o.Raw))
+				}
+				if dest.Err != nil {
+					uri.Error = utils.PtrTo(dest.Err.Error())
+				}
+			}
+			uris = append(uris, uri)
+		}
+	}
+	if uris == nil {
+		return nil
+	}
+	return &uris
 }
 
 func dmarcTreeWalkModel(walk dmarc.Walk) *[]model.DMARCTreeWalkStep {
@@ -152,20 +192,7 @@ func dmarcRecordModel(discovery dmarc.Discovery) *model.DMARCRecord {
 // parseDMARCRecord reads a record into the model without walking the DNS tree.
 func (d *DNSAnalyzer) parseDMARCRecord(foundDomain, rawRecord string) *model.DMARCRecord {
 	r, err := dmarc.Parse(rawRecord)
-	rec := dmarcModel(foundDomain, rawRecord, r, err)
-	if err == nil {
-		d.checkDMARCReportDestinations(rec, dmarcTagMap(r))
-	}
-	return rec
-}
-
-// dmarcTagMap gives the tags of a record by name, as written.
-func dmarcTagMap(r *dmarc.Record) map[string]string {
-	tags := make(map[string]string, len(r.Tags))
-	for _, tag := range r.Tags {
-		tags[tag.Name] = tag.Value
-	}
-	return tags
+	return dmarcModel(foundDomain, rawRecord, r, err)
 }
 
 // dmarcModel builds the model from what dmarc.Parse made of raw: err, when
@@ -204,6 +231,21 @@ func dmarcModel(domain, raw string, r *dmarc.Record, err error) *model.DMARCReco
 	}
 	rec.SpfAlignment = utils.PtrTo(model.DMARCRecordSpfAlignment(map[dmarc.Alignment]string{dmarc.AlignmentRelaxed: "relaxed", dmarc.AlignmentStrict: "strict"}[r.SPFAlignment]))
 	rec.DkimAlignment = utils.PtrTo(model.DMARCRecordDkimAlignment(map[dmarc.Alignment]string{dmarc.AlignmentRelaxed: "relaxed", dmarc.AlignmentStrict: "strict"}[r.DKIMAlignment]))
+
+	for _, list := range []struct {
+		field   **[]string
+		entries []dmarc.ReportURI
+		present bool
+	}{{&rec.Rua, r.AggregateReportURIs, r.Has("rua")}, {&rec.Ruf, r.FailureReportURIs, r.Has("ruf")}} {
+		if !list.present {
+			continue
+		}
+		uris := []string{}
+		for _, entry := range list.entries {
+			uris = append(uris, entry.Raw)
+		}
+		*list.field = &uris
+	}
 
 	for _, tag := range r.Historic {
 		switch tag.Name {
@@ -466,6 +508,21 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 	}
 
 	dmarcReportIssues(&c, dmarc, domain)
+
+	// Valid URIs that not every receiver supports, such as https or a mailto
+	// naming no address
+	var unusable []string
+	for _, uri := range utils.Deref(dmarc.ReportUris) {
+		if uri.Valid && !uri.Usable {
+			unusable = append(unusable, uri.Uri)
+		}
+	}
+	if len(unusable) > 0 {
+		c.note(newIssue(model.IssueTypeDmarcReportUriUnsupported, model.IssueSeverityLow, domain,
+			fmt.Sprintf("Receivers may send no report to %s: the only reporting URIs they all support are mailto ones naming an address.", strings.Join(unusable, ", ")),
+			"List a mailto address in the same tag, such as mailto:dmarc@example.com, to get the reports of every receiver."))
+	}
+
 	// What the record says is already scored as receivers following RFC 9989
 	// read it, so this costs nothing more.
 	if dmarc.MiscasedTags != nil && len(*dmarc.MiscasedTags) > 0 {
