@@ -563,15 +563,14 @@ func TestDMARCUnknownPolicy(t *testing.T) {
 func TestCheckDMARCRecordMultipleRecords(t *testing.T) {
 	analyzer := newMockAnalyzer(map[string][]string{
 		"_dmarc.mail.example.com": {"v=DMARC1; p=reject", "v=DMARC1; p=none"},
-		"_dmarc.example.com":      {"v=DMARC1; p=quarantine"},
 	}, nil)
 
 	rec := analyzer.checkDMARCRecord("mail.example.com")
 	if rec.Valid {
-		t.Error("Valid = true, want false: none of them applies")
+		t.Error("Valid = true, want false: both records are discarded")
 	}
 	if got := utils.Deref(rec.Domain); got != "mail.example.com" {
-		t.Errorf("Domain = %q, want the walk to stop at mail.example.com", got)
+		t.Errorf("Domain = %q, want the name holding them", got)
 	}
 
 	score, issues := analyzer.calculateDMARCScore(&model.DNSResults{FromDomain: "mail.example.com", DmarcRecord: rec})
@@ -580,6 +579,19 @@ func TestCheckDMARCRecordMultipleRecords(t *testing.T) {
 	}
 	if advice := utils.Deref(issues[0].Advice); !strings.Contains(advice, "single DMARC record at _dmarc.mail.example.com") {
 		t.Errorf("advice = %q", advice)
+	}
+}
+
+func TestCheckDMARCRecordMultipleRecordsWalkOn(t *testing.T) {
+	analyzer := newMockAnalyzer(map[string][]string{
+		"_dmarc.mail.example.com": {"v=DMARC1; p=reject", "v=DMARC1; p=none"},
+		"_dmarc.example.com":      {"v=DMARC1; p=quarantine"},
+	}, nil)
+
+	rec := analyzer.checkDMARCRecord("mail.example.com")
+	if !rec.Valid || utils.Deref(rec.Domain) != "example.com" || string(utils.Deref(rec.Policy)) != "quarantine" {
+		t.Errorf("Valid = %v, Domain = %q, Policy = %q, want the record of example.com: the walk goes on past discarded records",
+			rec.Valid, utils.Deref(rec.Domain), utils.Deref(rec.Policy))
 	}
 }
 

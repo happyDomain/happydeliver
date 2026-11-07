@@ -39,16 +39,19 @@ import (
 
 var dmarcPolicyStrength = map[string]int{"none": 0, "quarantine": 1, "reject": 2}
 
-// errMultipleDMARCRecords says a domain publishes several DMARC records: policy
-// discovery stops there and none of them applies (RFC 7489 section 6.6.3).
+// errMultipleDMARCRecords says a domain publishes several DMARC records: they
+// are all discarded, and the tree walk goes on above it (RFC 9989 section
+// 4.10, steps 2 and 6).
 var errMultipleDMARCRecords = errors.New("multiple DMARC records")
 
-// dmarcMultipleRecordsError is what a record reports for that error.
-const dmarcMultipleRecordsError = "Multiple DMARC records found, so receivers apply none of them"
+// dmarcMultipleRecordsError is what a record reports when the records so
+// discarded were all the walk found.
+const dmarcMultipleRecordsError = "Multiple DMARC records found, so receivers discard all of them, and no other record applies"
 
 // lookupDMARCAt queries _dmarc.<domain> and returns the raw DMARC1 TXT record.
 // notFound=true means no record exists (NXDOMAIN or empty); false means a real DNS error occurred.
-// With errMultipleDMARCRecords, the first of them is returned along.
+// With errMultipleDMARCRecords, the first of them is returned along, for the
+// report to show.
 func (d *DNSAnalyzer) lookupDMARCAt(domain string) (record string, notFound bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), d.Timeout)
 	defer cancel()
@@ -280,12 +283,18 @@ func (d *DNSAnalyzer) walkDNSForDMARC(domain string) (record, foundDomain string
 	labels := strings.Split(domainname.Normalize(domain), ".")
 	n := len(labels)
 
+	// Where records were discarded for being several, should nothing else apply
+	var discarded, discardedAt string
+
 	for i, queries := 0, 0; i < n && queries < 8; i, queries = i+1, queries+1 {
 		current := strings.Join(labels[i:], ".")
 
 		raw, notFound, lookupErr := d.lookupDMARCAt(current)
 		if errors.Is(lookupErr, errMultipleDMARCRecords) {
-			return raw, current, lookupErr
+			if discardedAt == "" {
+				discarded, discardedAt = raw, current
+			}
+			raw, notFound, lookupErr = "", true, nil
 		}
 		if lookupErr != nil {
 			return "", "", lookupErr
@@ -307,6 +316,9 @@ func (d *DNSAnalyzer) walkDNSForDMARC(domain string) (record, foundDomain string
 		}
 	}
 
+	if discardedAt != "" {
+		return discarded, discardedAt, errMultipleDMARCRecords
+	}
 	return "", "", nil
 }
 
