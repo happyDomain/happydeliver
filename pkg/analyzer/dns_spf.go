@@ -746,10 +746,11 @@ func (d *DNSAnalyzer) calculateSPFScore(results *model.DNSResults) (int, []model
 	}
 
 	// Check if DMARC is configured with strict policy as all mechanism is less significant
-	dmarcStrict := results.DmarcRecord != nil &&
-		results.DmarcRecord.Valid && results.DmarcRecord.Policy != nil &&
-		(*results.DmarcRecord.Policy == "quarantine" ||
-			*results.DmarcRecord.Policy == "reject")
+	dmarcStrict := false
+	if results.DmarcRecord != nil && results.DmarcRecord.Valid {
+		policy, _ := appliedDMARCPolicy(results.DmarcRecord)
+		dmarcStrict = policy == "quarantine" || policy == "reject"
+	}
 
 	// Deduct points based on the all mechanism qualifier
 	endStrict := "End the record with -all."

@@ -253,6 +253,19 @@ func hasDMARCDiagnostic(r *dmarc.Record, tag string) bool {
 	return false
 }
 
+// appliedDMARCPolicy returns the policy of a valid record applying to the From
+// domain, and its tag: p for the domain publishing the record, sp or np for a
+// subdomain. A report made before that was known only has p.
+func appliedDMARCPolicy(rec *model.DMARCRecord) (policy, tag string) {
+	if rec.AppliedPolicy != nil {
+		return string(*rec.AppliedPolicy), string(utils.Deref(rec.AppliedTag))
+	}
+	if rec.Policy != nil {
+		return string(*rec.Policy), "p"
+	}
+	return "none", "p"
+}
+
 // policyStrength orders the policies, from none to reject; any other value
 // counts as none.
 func policyStrength(policy string) int {
@@ -299,18 +312,8 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 		c.score += 5
 	}
 
-	// What the policy applying to the From domain costs: reject earns 25,
-	// none loses 25. It is p for the domain publishing the record, and sp or
-	// np for a subdomain (RFC 9989 section 4.10.1); a report made before
-	// that was known only has p.
-	policy, tag := "none", "p"
-	if dmarc.Policy != nil {
-		policy = string(*dmarc.Policy)
-	}
-	if dmarc.AppliedPolicy != nil {
-		policy = string(*dmarc.AppliedPolicy)
-		tag = string(utils.Deref(dmarc.AppliedTag))
-	}
+	// Against the 105 of reject, quarantine costs 25 and none 50.
+	policy, tag := appliedDMARCPolicy(dmarc)
 
 	// A subdomain without a record of its own falls under the record of its
 	// organizational domain, or of its PSD. The record is found under the

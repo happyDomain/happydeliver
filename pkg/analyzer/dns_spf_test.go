@@ -846,6 +846,23 @@ func TestCountSPFLookupsStopsAtAll(t *testing.T) {
 	}
 }
 
+// TestSPFSoftfailUnderTheAppliedDMARCPolicy: a softfail is mostly forgiven
+// under an enforcing DMARC policy, which for a subdomain is sp, not p.
+func TestSPFSoftfailUnderTheAppliedDMARCPolicy(t *testing.T) {
+	spf := &[]model.SPFRecord{{Domain: utils.PtrTo("mail.example.com"), Record: utils.PtrTo("v=spf1 mx ~all"), Valid: true, AllQualifier: utils.PtrTo(model.SPFRecordAllQualifier("~"))}}
+	dmarcRecord := func(applied string) *model.DMARCRecord {
+		return &model.DMARCRecord{Valid: true, Policy: utils.PtrTo(model.DMARCRecordPolicy("reject")),
+			AppliedPolicy: utils.PtrTo(model.DMARCRecordAppliedPolicy(applied)), AppliedTag: utils.PtrTo(model.DMARCRecordAppliedTag("sp"))}
+	}
+
+	analyzer := NewDNSAnalyzer(time.Second, nil)
+	enforced, _ := analyzer.calculateSPFScore(&model.DNSResults{FromDomain: "mail.example.com", SpfRecords: spf, DmarcRecord: dmarcRecord("reject")})
+	monitored, _ := analyzer.calculateSPFScore(&model.DNSResults{FromDomain: "mail.example.com", SpfRecords: spf, DmarcRecord: dmarcRecord("none")})
+	if enforced != 95 || monitored != 75 {
+		t.Errorf("softfail under sp=reject scores %d, under sp=none %d, want 95 and 75", enforced, monitored)
+	}
+}
+
 func TestSPFTooManyLookups(t *testing.T) {
 	analyzer := newMockAnalyzer(map[string][]string{
 		"example.com":      {"v=spf1 include:_spf.example.net include:_spf.example.org -all"},
