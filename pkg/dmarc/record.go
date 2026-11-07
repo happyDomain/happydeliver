@@ -129,6 +129,9 @@ func (e *DuplicateTagError) Error() string {
 // whose value is invalid hold their default, and say why in Diagnostics.
 type Record struct {
 	Raw string
+	// Tags are the tags of the record that are tag=value pairs, in order,
+	// as written, the version included.
+	Tags []Tag
 
 	// Policy, SubdomainPolicy and NonexistentSubdomainPolicy are the p, sp
 	// and np tags, nil when absent or invalid: InvalidPolicyTags tells
@@ -182,6 +185,9 @@ func Parse(txt string) (*Record, error) {
 		FailureOptions: []string{"0"},
 	}
 
+	name, value, _ := matchDMARCTag(parts[0])
+	r.Tags = append(r.Tags, Tag{Name: name, Value: value})
+
 	// The optional dmarc-sep at the end leaves an empty last part
 	parts = parts[1:]
 	if n := len(parts); n > 0 && trimWSP(parts[n-1]) == "" {
@@ -204,6 +210,7 @@ func Parse(txt string) (*Record, error) {
 			return nil, &DuplicateTagError{Name: name}
 		}
 		seen[key] = true
+		r.Tags = append(r.Tags, Tag{Name: name, Value: value})
 		r.setTag(name, value)
 	}
 
@@ -279,6 +286,11 @@ func (r *Record) setTag(name, value string) {
 	default:
 		r.Unknown = append(r.Unknown, Tag{Name: name, Value: value})
 	}
+}
+
+// Has reports whether the record writes the tag name, valid or not.
+func (r *Record) Has(name string) bool {
+	return slices.ContainsFunc(r.Tags, func(t Tag) bool { return t.Name == name })
 }
 
 // InvalidPolicyTags returns the policy tags, among p, sp and np, that are

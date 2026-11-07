@@ -205,6 +205,20 @@ func TestRFC9989_4_7_FailureOptionsNeedRuf(t *testing.T) {
 	}
 }
 
+func TestRecordTags(t *testing.T) {
+	r, err := Parse("v = DMARC1; p=reject; t=n; junk; x=1")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	want := []Tag{{"v", "DMARC1"}, {"p", "reject"}, {"t", "n"}, {"x", "1"}}
+	if !slices.Equal(r.Tags, want) {
+		t.Errorf("Tags = %+v, want %+v", r.Tags, want)
+	}
+	if !r.Has("t") || r.Has("psd") || r.Has("junk") {
+		t.Errorf("Has: t %v, psd %v, junk %v", r.Has("t"), r.Has("psd"), r.Has("junk"))
+	}
+}
+
 func TestPolicyStrength(t *testing.T) {
 	if !(PolicyNone.Strength() < PolicyQuarantine.Strength() && PolicyQuarantine.Strength() < PolicyReject.Strength()) {
 		t.Error("none < quarantine < reject does not hold")
