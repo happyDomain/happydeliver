@@ -40,4 +40,13 @@
 //     dmarc-version does in ABNF, while every other tag name is
 //     case-sensitive, as in DKIM (RFC 6376 section 3.2): P= is not p=.
 //   - The version is a whole tag value: v=DMARC1x is no DMARC record.
+//   - A record starting with v=DMARC1 whose tag list is invalid is no valid
+//     record: the DNS Tree Walk goes on above it, as it does above none.
+//
+// One thing the package leaves to its caller: whether the Author Domain
+// exists, which decides between sp and np (section 4.10.1). RFC 8020 has it
+// not exist when it answers NXDOMAIN, which the standard resolver does not
+// tell apart from a name without records. Rather than a DNS client of its
+// own, the package takes the existence as known, known not, or unknown, and
+// with an unknown one only settles on a policy sp and np agree on.
 package dmarc
