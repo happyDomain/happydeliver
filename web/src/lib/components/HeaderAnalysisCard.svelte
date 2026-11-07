@@ -271,8 +271,10 @@
                                 <FactRow label="Organizational domain">
                                     <span class="font-monospace">{alignment.from_org_domain}</span>
                                     <span class="fact-note"
-                                        >The domain registered right under its public suffix (.com,
-                                        .co.uk…): the one its owner bought.</span
+                                        >The domain relaxed alignment compares, standing for all
+                                        those under it. DMARC records found in DNS determine it or,
+                                        when they cannot be looked up, the list of public suffixes
+                                        (.com, .co.uk…).</span
                                     >
                                 </FactRow>
                             {/if}

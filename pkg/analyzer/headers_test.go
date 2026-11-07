@@ -1559,6 +1559,28 @@ func TestAnalyzeDomainAlignment_WithDKIM(t *testing.T) {
 			expectIssues:         []model.IssueType{model.IssueTypeDomainMisaligned},
 			expectScore:          0,
 		},
+		{
+			// The same domain, in U-labels in the From header and in
+			// A-labels in the d= tag, aligns strictly (RFC 9989 section 5.3.1)
+			name:                 "DKIM in A-labels, From in U-labels",
+			fromHeader:           "sender@bücher.example",
+			returnPath:           "",
+			dkimDomains:          []string{"xn--bcher-kva.example"},
+			expectStrictAligned:  true,
+			expectRelaxedAligned: true,
+			expectIssues:         nil,
+			expectScore:          25,
+		},
+		{
+			name:                 "Return-Path in A-labels, From in U-labels",
+			fromHeader:           "sender@bücher.example",
+			returnPath:           "bounce@xn--bcher-kva.example",
+			dkimDomains:          []string{},
+			expectStrictAligned:  true,
+			expectRelaxedAligned: true,
+			expectIssues:         nil,
+			expectScore:          25,
+		},
 	}
 
 	analyzer := NewHeaderAnalyzer()

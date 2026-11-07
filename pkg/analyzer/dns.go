@@ -266,7 +266,11 @@ func (d *DNSAnalyzer) AnalyzeDNS(email *mailmsg.Message, headersResults *model.H
 
 	// Check DMARC record (for From domain - DMARC protects the visible sender)
 	// DMARC validates alignment between SPF/DKIM and the From domain
-	results.DmarcRecord = d.checkDMARCRecord(fromDomain, domainExistence(results.ReturnOk.From))
+	walker := d.dmarcWalker()
+	results.DmarcRecord = d.checkDMARCRecordWith(walker, fromDomain, domainExistence(results.ReturnOk.From))
+
+	// The same walker, so that alignment reuses the queries of discovery
+	alignByTreeWalk(walker, headersResults.DomainAlignment)
 
 	// Check BIMI record (for From domain - branding is based on visible sender).
 	// The local-part goes with it: a record publishing an lps= tag reserves a

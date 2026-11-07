@@ -136,9 +136,22 @@ export function rawVerdict(method: string, result: string, details?: string): st
     return startsWithResult ? `${method}=${details}` : details;
 }
 
-const normalizeDomain = (domain: string) => domain.trim().replace(/\.$/, "").toLowerCase();
+function normalizeDomain(domain: string): string {
+    const name = domain.trim().replace(/\.$/, "").toLowerCase();
+    // Only internationalized names need converting: URL would rewrite others, such as
+    // reading a number as an IPv4 address.
+    if (!/\P{ASCII}/u.test(name)) return name;
+    try {
+        return new URL(`http://${name}`).hostname;
+    } catch {
+        return name;
+    }
+}
 
-/** Whether two domains are the same, whatever their case and a trailing dot. */
+/**
+ * Whether two domains are the same, whatever their case, a trailing dot, and whether each is
+ * written in U-labels or A-labels (bücher.example or xn--bcher-kva.example).
+ */
 export function sameDomain(a: string | undefined, b: string | undefined): boolean {
     return !!a && !!b && normalizeDomain(a) === normalizeDomain(b);
 }

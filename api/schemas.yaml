@@ -473,6 +473,7 @@ components:
             - dmarc_pct_ignored
             - dmarc_records_discarded
             - dmarc_unknown_tag
+            - dmarc_org_domain_divergence
             - dmarc_sp_weaker
             - dmarc_np_weaker
             - dmarc_deprecated_tags
@@ -1041,7 +1042,7 @@ components:
           example: "mail.example.com"
         org_domain:
           type: string
-          description: Organizational domain extracted from DKIM domain (using Public Suffix List)
+          description: "Organizational domain of the DKIM domain, found as the one of the From domain"
           example: "example.com"
 
     DomainAlignment:
@@ -1053,7 +1054,7 @@ components:
           example: "example.com"
         from_org_domain:
           type: string
-          description: Organizational domain extracted from From header (using Public Suffix List)
+          description: "Organizational domain of the From domain, found by the DNS Tree Walk (RFC 9989 section 4.10.2), or by the Public Suffix List when the walk could not be made"
           example: "example.com"
         return_path:
           type: string
@@ -1068,7 +1069,7 @@ components:
           example: "example.com"
         return_path_org_domain:
           type: string
-          description: Organizational domain extracted from Return-Path header (using Public Suffix List)
+          description: "Organizational domain of the Return-Path domain, found as the one of the From domain"
           example: "example.com"
         dkim_domains:
           type: array
@@ -1083,6 +1084,30 @@ components:
           type: boolean
           description: Whether one authenticating domain shares the organizational domain of the From domain. A comparison of domains, which the DMARC policy of the From domain does not enter; the issues under domain_alignment do.
           example: true
+        org_domain_divergences:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrgDomainDivergence'
+          description: "Domains whose Organizational Domain by the DNS Tree Walk differs from the one of the Public Suffix List, which receivers still following RFC 7489 use (RFC 9989 appendix C.3)"
+
+    OrgDomainDivergence:
+      type: object
+      required:
+        - domain
+        - tree_walk
+        - public_suffix_list
+      properties:
+        domain:
+          type: string
+          example: "mail.example.com"
+        tree_walk:
+          type: string
+          description: Organizational Domain found by the DNS Tree Walk, which RFC 9989 has receivers use
+          example: "mail.example.com"
+        public_suffix_list:
+          type: string
+          description: Organizational Domain the Public Suffix List gives
+          example: "example.com"
 
     AuthenticationResults:
       type: object

@@ -797,6 +797,89 @@ func TestDMARCUnknownTags(t *testing.T) {
 	}
 }
 
+// TestAlignByTreeWalk: mail.example.com publishes psd=n, so it is its own
+// Organizational Domain, while the Public Suffix List says example.com.
+func TestAlignByTreeWalk(t *testing.T) {
+	analyzer := newMockAnalyzer(map[string][]string{
+		"_dmarc.mail.example.com": {"v=DMARC1; p=reject; psd=n"},
+		"_dmarc.example.com":      {"v=DMARC1; p=none"},
+	}, nil)
+	alignment := &model.DomainAlignment{
+		FromDomain:          utils.PtrTo("mail.example.com"),
+		FromOrgDomain:       utils.PtrTo("example.com"),
+		ReturnPathDomain:    utils.PtrTo("bounce.example.com"),
+		ReturnPathOrgDomain: utils.PtrTo("example.com"),
+	}
+	computeDomainAlignment(alignment)
+	if !utils.Deref(alignment.RelaxedAligned) {
+		t.Fatal("the Public Suffix List aligns them")
+	}
+
+	alignByTreeWalk(analyzer.dmarcWalker(), alignment)
+
+	if utils.Deref(alignment.FromOrgDomain) != "mail.example.com" || utils.Deref(alignment.ReturnPathOrgDomain) != "example.com" {
+		t.Errorf("organizational domains %q and %q, want mail.example.com and example.com",
+			utils.Deref(alignment.FromOrgDomain), utils.Deref(alignment.ReturnPathOrgDomain))
+	}
+	if utils.Deref(alignment.RelaxedAligned) {
+		t.Error("RelaxedAligned = true, want the tree walk to tell them apart")
+	}
+	divergences := utils.Deref(alignment.OrgDomainDivergences)
+	if len(divergences) != 1 || divergences[0].Domain != "mail.example.com" || divergences[0].PublicSuffixList != "example.com" {
+		t.Errorf("divergences = %+v, want the From domain only", divergences)
+	}
+
+	_, issues := calculateAlignmentScore(alignment, nil)
+	found := false
+	for _, issue := range issues {
+		found = found || issue.Type == model.IssueTypeDmarcOrgDomainDivergence
+	}
+	if !found {
+		t.Errorf("issues = %v, want dmarc_org_domain_divergence", issues)
+	}
+}
+
+// TestOrgDomainDivergenceNotedOnce: domains sharing both organizational domains
+// diverge for the same reason, which one issue tells.
+func TestOrgDomainDivergenceNotedOnce(t *testing.T) {
+	analyzer := newMockAnalyzer(map[string][]string{
+		"_dmarc.corp.example.net": {"v=DMARC1; p=reject; psd=n"},
+	}, nil)
+	alignment := &model.DomainAlignment{
+		FromDomain:          utils.PtrTo("corp.example.net"),
+		FromOrgDomain:       utils.PtrTo("example.net"),
+		ReturnPathDomain:    utils.PtrTo("bounce.corp.example.net"),
+		ReturnPathOrgDomain: utils.PtrTo("example.net"),
+	}
+
+	alignByTreeWalk(analyzer.dmarcWalker(), alignment)
+	if divergences := utils.Deref(alignment.OrgDomainDivergences); len(divergences) != 2 {
+		t.Errorf("divergences = %+v, want both domains listed", divergences)
+	}
+
+	_, issues := calculateAlignmentScore(alignment, nil)
+	var noted []model.Issue
+	for _, issue := range issues {
+		if issue.Type == model.IssueTypeDmarcOrgDomainDivergence {
+			noted = append(noted, issue)
+		}
+	}
+	if len(noted) != 1 || !strings.Contains(noted[0].Message, "corp.example.net and bounce.corp.example.net") {
+		t.Errorf("dmarc_org_domain_divergence = %+v, want one issue naming both domains", noted)
+	}
+}
+
+func TestAlignByTreeWalkKeepsTheListOnFailure(t *testing.T) {
+	analyzer := newMockAnalyzer(nil, map[string]error{"_dmarc.example.com": fmt.Errorf("SERVFAIL")})
+	alignment := &model.DomainAlignment{FromDomain: utils.PtrTo("mail.example.com"), FromOrgDomain: utils.PtrTo("example.com")}
+
+	alignByTreeWalk(analyzer.dmarcWalker(), alignment)
+
+	if utils.Deref(alignment.FromOrgDomain) != "example.com" || alignment.OrgDomainDivergences != nil {
+		t.Errorf("FromOrgDomain = %q, divergences = %v, want the list kept", utils.Deref(alignment.FromOrgDomain), alignment.OrgDomainDivergences)
+	}
+}
+
 func TestCheckDMARCRecordIgnoresOtherTXT(t *testing.T) {
 	analyzer := newMockAnalyzer(map[string][]string{
 		"_dmarc.example.com": {"unrelated=1", "v=DMARC1; p=reject"},

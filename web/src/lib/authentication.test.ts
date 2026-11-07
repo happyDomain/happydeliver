@@ -90,6 +90,16 @@ describe("sameDomain", () => {
         expect(sameDomain("mail.example.com", "example.com")).toBe(false);
     });
 
+    it("matches U-labels with A-labels", () => {
+        expect(sameDomain("Bücher.example", "xn--bcher-kva.example.")).toBe(true);
+        expect(sameDomain("bücher.example", "bucher.example")).toBe(false);
+    });
+
+    it("compares names that cannot be converted as they are", () => {
+        expect(sameDomain("bü cher.example", "BÜ cher.example")).toBe(true);
+        expect(sameDomain("1.2", "1.0.0.2")).toBe(false);
+    });
+
     it("never matches a missing domain", () => {
         expect(sameDomain(undefined, undefined)).toBe(false);
         expect(sameDomain("", "")).toBe(false);
@@ -101,6 +111,18 @@ describe("isAlignedWith", () => {
         expect(isAlignedWith("Example.com.", undefined, "example.com", undefined, "strict")).toBe(
             true,
         );
+    });
+
+    it("aligns U-labels with A-labels strictly", () => {
+        expect(
+            isAlignedWith(
+                "xn--bcher-kva.example",
+                "xn--bcher-kva.example",
+                "bücher.example",
+                "bücher.example",
+                "strict",
+            ),
+        ).toBe(true);
     });
 
     it("compares organizational domains in relaxed mode only", () => {

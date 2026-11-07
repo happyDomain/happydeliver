@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -72,7 +73,12 @@ func (d *DNSAnalyzer) dmarcWalker() *dmarc.Walker {
 // policy it applies to it (RFC 9989 section 4.10.1), which depends on whether
 // a subdomain exists.
 func (d *DNSAnalyzer) checkDMARCRecord(domain string, existence dmarc.Existence) *model.DMARCRecord {
-	walker := d.dmarcWalker()
+	return d.checkDMARCRecordWith(d.dmarcWalker(), domain, existence)
+}
+
+// checkDMARCRecordWith is checkDMARCRecord with a walker the caller shares, so
+// that the alignment of the same analysis reuses its queries.
+func (d *DNSAnalyzer) checkDMARCRecordWith(walker *dmarc.Walker, domain string, existence dmarc.Existence) *model.DMARCRecord {
 	discovery := walker.Discover(context.Background(), domain)
 	rec := dmarcRecordModel(discovery)
 	rec.TreeWalk = dmarcTreeWalkModel(discovery.Walk)
@@ -89,6 +95,44 @@ func (d *DNSAnalyzer) checkDMARCRecord(domain string, existence dmarc.Existence)
 		}
 	}
 	return rec
+}
+
+// alignByTreeWalk replaces the organizational domains of alignment, which the
+// header analysis reads off the Public Suffix List, with the ones the DNS Tree
+// Walk finds (RFC 9989 section 4.10.2), and computes alignment again. A domain
+// whose walk cannot complete keeps the one of the list. Where the two differ,
+// the alignment says so, as receivers still following RFC 7489 use the list.
+func alignByTreeWalk(walker *dmarc.Walker, alignment *model.DomainAlignment) {
+	if alignment == nil {
+		return
+	}
+
+	var divergences []model.OrgDomainDivergence
+	walk := func(domain, psl string) string {
+		org, w := walker.OrganizationalDomain(context.Background(), domain)
+		if w.Err() != nil || org == "" {
+			return psl
+		}
+		if org != domainname.ASCII(psl) && !slices.ContainsFunc(divergences, func(d model.OrgDomainDivergence) bool { return d.Domain == domain }) {
+			divergences = append(divergences, model.OrgDomainDivergence{Domain: domain, TreeWalk: org, PublicSuffixList: psl})
+		}
+		return org
+	}
+
+	if alignment.FromDomain != nil {
+		alignment.FromOrgDomain = utils.PtrTo(walk(*alignment.FromDomain, utils.Deref(alignment.FromOrgDomain)))
+	}
+	if alignment.ReturnPathDomain != nil {
+		alignment.ReturnPathOrgDomain = utils.PtrTo(walk(*alignment.ReturnPathDomain, utils.Deref(alignment.ReturnPathOrgDomain)))
+	}
+	for i, dkim := range utils.Deref(alignment.DkimDomains) {
+		(*alignment.DkimDomains)[i].OrgDomain = walk(dkim.Domain, dkim.OrgDomain)
+	}
+
+	if len(divergences) > 0 {
+		alignment.OrgDomainDivergences = &divergences
+	}
+	computeDomainAlignment(alignment)
 }
 
 // dmarcReportURIsModel lists the rua and ruf entries of r, each with its

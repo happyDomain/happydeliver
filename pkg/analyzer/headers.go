@@ -520,10 +520,7 @@ func returnPathAddress(value string) string {
 
 // analyzeDomainAlignment checks domain alignment between headers and DKIM signatures
 func (h *HeaderAnalyzer) analyzeDomainAlignment(email *mailmsg.Message, authResults *model.AuthenticationResults) *model.DomainAlignment {
-	alignment := &model.DomainAlignment{
-		Aligned:        utils.PtrTo(true),
-		RelaxedAligned: utils.PtrTo(true),
-	}
+	alignment := &model.DomainAlignment{}
 
 	// Extract From domain
 	fromAddr := email.GetHeaderValue("From")
@@ -568,9 +565,26 @@ func (h *HeaderAnalyzer) analyzeDomainAlignment(email *mailmsg.Message, authResu
 		alignment.DkimDomains = &dkimDomains
 	}
 
+	computeDomainAlignment(alignment)
+
+	return alignment
+}
+
+// sameDomain reports whether two domains are the same, whatever their case and
+// whether each is written in U-labels or A-labels: the From domain may be
+// either, the domains of DKIM and of the DNS Tree Walk are A-labels.
+func sameDomain(a, b string) bool {
+	return domainname.ASCII(a) == domainname.ASCII(b)
+}
+
+// computeDomainAlignment sets whether the domains authenticating the message
+// align with the From domain, strictly and by their organizational domains,
+// from the domains alignment holds.
+func computeDomainAlignment(alignment *model.DomainAlignment) {
 	// Check alignment (strict and relaxed)
 	// hasReturnPath and hasDKIM track whether we have these fields to check
 	hasReturnPath := alignment.FromDomain != nil && alignment.ReturnPathDomain != nil
+	dkimDomains := utils.Deref(alignment.DkimDomains)
 	hasDKIM := alignment.FromDomain != nil && len(dkimDomains) > 0
 
 	// If neither Return-Path nor DKIM is present, keep default alignment (true)
@@ -585,8 +599,8 @@ func (h *HeaderAnalyzer) analyzeDomainAlignment(email *mailmsg.Message, authResu
 		fromDomain := *alignment.FromDomain
 		rpDomain := *alignment.ReturnPathDomain
 
-		// Strict alignment: exact match (case-insensitive)
-		rpStrictAligned = strings.EqualFold(fromDomain, rpDomain)
+		// Strict alignment: exact match
+		rpStrictAligned = sameDomain(fromDomain, rpDomain)
 
 		// Relaxed alignment: organizational domain match
 		var fromOrgDomain, rpOrgDomain string
@@ -596,7 +610,7 @@ func (h *HeaderAnalyzer) analyzeDomainAlignment(email *mailmsg.Message, authResu
 		if alignment.ReturnPathOrgDomain != nil {
 			rpOrgDomain = *alignment.ReturnPathOrgDomain
 		}
-		rpRelaxedAligned = strings.EqualFold(fromOrgDomain, rpOrgDomain)
+		rpRelaxedAligned = sameDomain(fromOrgDomain, rpOrgDomain)
 
 		strictAligned = rpStrictAligned
 		relaxedAligned = rpRelaxedAligned
@@ -614,12 +628,12 @@ func (h *HeaderAnalyzer) analyzeDomainAlignment(email *mailmsg.Message, authResu
 
 		for _, dkimDomain := range dkimDomains {
 			// Check strict alignment for this DKIM signature
-			if strings.EqualFold(fromDomain, dkimDomain.Domain) {
+			if sameDomain(fromDomain, dkimDomain.Domain) {
 				dkimStrictAligned = true
 			}
 
 			// Check relaxed alignment for this DKIM signature
-			if strings.EqualFold(fromOrgDomain, dkimDomain.OrgDomain) {
+			if sameDomain(fromOrgDomain, dkimDomain.OrgDomain) {
 				dkimRelaxedAligned = true
 			}
 		}
@@ -634,10 +648,8 @@ func (h *HeaderAnalyzer) analyzeDomainAlignment(email *mailmsg.Message, authResu
 		}
 	}
 
-	*alignment.Aligned = strictAligned
-	*alignment.RelaxedAligned = relaxedAligned
-
-	return alignment
+	alignment.Aligned = utils.PtrTo(strictAligned)
+	alignment.RelaxedAligned = utils.PtrTo(relaxedAligned)
 }
 
 // alignedIdentity is a domain authenticating the message, as DMARC aligns it
@@ -699,13 +711,37 @@ func calculateAlignmentScore(alignment *model.DomainAlignment, dmarc *model.DMAR
 		dkimStrict = dmarc.DkimAlignment != nil && *dmarc.DkimAlignment == model.DMARCRecordDkimAlignmentStrict
 	}
 
+	// RFC 9989 finds organizational domains by the DNS Tree Walk, where
+	// receivers still following RFC 7489 use the Public Suffix List: where
+	// the two disagree, so may receivers (appendix C.3). Domains sharing both
+	// organizational domains share the issue.
+	divergences := utils.Deref(alignment.OrgDomainDivergences)
+	for i, divergence := range divergences {
+		same := func(d model.OrgDomainDivergence) bool {
+			return sameDomain(d.TreeWalk, divergence.TreeWalk) && sameDomain(d.PublicSuffixList, divergence.PublicSuffixList)
+		}
+		if slices.ContainsFunc(divergences[:i], same) {
+			continue
+		}
+		var domains []string
+		for _, d := range divergences[i:] {
+			if same(d) {
+				domains = append(domains, d.Domain)
+			}
+		}
+		c.note(newIssue(model.IssueTypeDmarcOrgDomainDivergence, model.IssueSeverityInfo, divergence.Domain,
+			fmt.Sprintf("The organizational domain of %s is %s by the DNS Tree Walk of RFC 9989, but %s by the Public Suffix List receivers still following RFC 7489 use: they may judge alignment differently.",
+				strings.Join(domains, " and "), divergence.TreeWalk, divergence.PublicSuffixList),
+			"Publish a DMARC record for each domain you send from, or align strictly, which needs no organizational domain."))
+	}
+
 	from := utils.Deref(alignment.FromDomain)
 	fromOrg := utils.Deref(alignment.FromOrgDomain)
 	relationOf := func(domain, orgDomain string) string {
 		switch {
-		case strings.EqualFold(domain, from):
+		case sameDomain(domain, from):
 			return "same"
-		case orgDomain != "" && strings.EqualFold(orgDomain, fromOrg):
+		case orgDomain != "" && sameDomain(orgDomain, fromOrg):
 			return "organizational"
 		}
 		return "unrelated"
