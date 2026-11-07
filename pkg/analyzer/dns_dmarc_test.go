@@ -707,6 +707,34 @@ func TestDMARCLookupFailure(t *testing.T) {
 	}
 }
 
+func TestDMARCRecordsDiscarded(t *testing.T) {
+	analyzer := newMockAnalyzer(map[string][]string{
+		"_dmarc.a.mail.example.com": {"v=DMARC1; p=reject", "v=DMARC1; p=none"},
+		"_dmarc.mail.example.com":   {"v=DMARC1; p=reject; p=none"},
+		"_dmarc.example.com":        {"v=DMARC1; p=quarantine"},
+	}, nil)
+
+	rec := analyzer.checkDMARCRecord("a.mail.example.com", domainExistence(nil))
+	var outcomes []string
+	for _, step := range utils.Deref(rec.TreeWalk) {
+		outcomes = append(outcomes, step.Domain+":"+string(step.Outcome))
+	}
+	if want := []string{"a.mail.example.com:discarded", "mail.example.com:invalid", "example.com:record", "com:none"}; !slices.Equal(outcomes, want) {
+		t.Fatalf("tree walk = %q, want %q", outcomes, want)
+	}
+
+	_, issues := analyzer.calculateDMARCScore(&model.DNSResults{FromDomain: "a.mail.example.com", DmarcRecord: rec})
+	var discarded []string
+	for _, issue := range issues {
+		if issue.Type == model.IssueTypeDmarcRecordsDiscarded {
+			discarded = append(discarded, utils.Deref(issue.Location))
+		}
+	}
+	if !slices.Equal(discarded, []string{"a.mail.example.com", "mail.example.com"}) {
+		t.Errorf("dmarc_records_discarded at %q, want both names below example.com", discarded)
+	}
+}
+
 func TestCheckDMARCRecordIgnoresOtherTXT(t *testing.T) {
 	analyzer := newMockAnalyzer(map[string][]string{
 		"_dmarc.example.com": {"unrelated=1", "v=DMARC1; p=reject"},

@@ -471,6 +471,7 @@ components:
             - dmarc_pct
             - dmarc_pct_deprecated
             - dmarc_pct_ignored
+            - dmarc_records_discarded
             - dmarc_sp_weaker
             - dmarc_np_weaker
             - dmarc_deprecated_tags
@@ -2068,6 +2069,11 @@ components:
           enum: [p, sp, np]
           description: Tag the applied policy comes from
           example: "sp"
+        tree_walk:
+          type: array
+          description: "Queries of the DNS Tree Walk from the From domain, in order (RFC 9989 section 4.10)"
+          items:
+            $ref: '#/components/schemas/DMARCTreeWalkStep'
         applied_policy_if_nonexistent:
           type: string
           enum: [none, quarantine, reject]
@@ -2212,6 +2218,30 @@ components:
             for a destination within the organizational domain, which needs no
             authorization, and when the lookup failed, so that nothing is known.
           example: true
+
+    DMARCTreeWalkStep:
+      type: object
+      required:
+        - domain
+        - outcome
+      properties:
+        domain:
+          type: string
+          description: Domain queried, "_dmarc" left out
+          example: "mail.example.com"
+        outcome:
+          type: string
+          enum: [none, record, invalid, discarded, error]
+          description: "What the query gave: no DMARC record, a valid one, a single one that is invalid, several that are all discarded, or no answer"
+          example: "record"
+        records:
+          type: array
+          items:
+            type: string
+          description: The DMARC records found there, for an invalid or discarded outcome
+        error:
+          type: string
+          description: Why the record is invalid, or why the query failed
 
     BIMIRecord:
       type: object

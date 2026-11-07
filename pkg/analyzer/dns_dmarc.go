@@ -74,6 +74,7 @@ func (d *DNSAnalyzer) dmarcWalker() *dmarc.Walker {
 func (d *DNSAnalyzer) checkDMARCRecord(domain string, existence dmarc.Existence) *model.DMARCRecord {
 	discovery := d.dmarcWalker().Discover(context.Background(), domain)
 	rec := dmarcRecordModel(discovery)
+	rec.TreeWalk = dmarcTreeWalkModel(discovery.Walk)
 	if discovery.Record != nil {
 		d.checkDMARCReportDestinations(rec, dmarcTagMap(discovery.Record))
 		rec.PolicySource = utils.PtrTo(model.DMARCRecordPolicySource(discovery.Source))
@@ -87,6 +88,27 @@ func (d *DNSAnalyzer) checkDMARCRecord(domain string, existence dmarc.Existence)
 		}
 	}
 	return rec
+}
+
+func dmarcTreeWalkModel(walk dmarc.Walk) *[]model.DMARCTreeWalkStep {
+	if len(walk.Lookups) == 0 {
+		return nil
+	}
+	steps := make([]model.DMARCTreeWalkStep, 0, len(walk.Lookups))
+	for _, lookup := range walk.Lookups {
+		step := model.DMARCTreeWalkStep{
+			Domain:  lookup.Domain,
+			Outcome: model.DMARCTreeWalkStepOutcome(lookup.Outcome),
+		}
+		if len(lookup.Candidates) > 0 {
+			step.Records = utils.PtrTo(lookup.Candidates)
+		}
+		if lookup.Err != nil {
+			step.Error = utils.PtrTo(lookup.Err.Error())
+		}
+		steps = append(steps, step)
+	}
+	return &steps
 }
 
 // domainExistence is what the ReturnOK check of a domain proves of its
@@ -413,6 +435,28 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 		c.deduct(25, newIssue(model.IssueTypeDmarcInvalid, model.IssueSeverityMedium, domain,
 			fmt.Sprintf("%s.", *dmarc.Error),
 			"Set p=, sp= and np= to none, quarantine or reject."))
+	}
+
+	// Records discarded on the way to the one applying: a domain may think
+	// its own record applies, while receivers go on above it (RFC 9989
+	// section 4.10, steps 2 and 6)
+	if dmarc.TreeWalk != nil {
+		for _, step := range *dmarc.TreeWalk {
+			if step.Domain == domain {
+				break
+			}
+			var message string
+			switch step.Outcome {
+			case model.DMARCTreeWalkStepOutcomeDiscarded:
+				message = fmt.Sprintf("_dmarc.%s publishes %d DMARC records, which receivers all discard: the record of %s applies instead.", step.Domain, len(utils.Deref(step.Records)), domain)
+			case model.DMARCTreeWalkStepOutcomeInvalid:
+				message = fmt.Sprintf("The DMARC record of %s is invalid (%s), so receivers discard it: the record of %s applies instead.", step.Domain, utils.Deref(step.Error), domain)
+			default:
+				continue
+			}
+			c.note(newIssue(model.IssueTypeDmarcRecordsDiscarded, model.IssueSeverityMedium, step.Domain, message,
+				fmt.Sprintf("Keep a single, valid DMARC record at _dmarc.%s, or remove it to rely on the one of %s.", step.Domain, domain)))
+		}
 	}
 
 	if dmarc.InvalidReportUris != nil && len(*dmarc.InvalidReportUris) > 0 {
