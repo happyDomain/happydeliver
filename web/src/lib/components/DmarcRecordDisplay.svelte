@@ -14,11 +14,45 @@
 
     let { dmarcRecord, fromDomain, issues, open }: Props = $props();
 
+    // Where the record was found; a report made before policy_source existed
+    // only tells by comparing the domains, a single label meaning a PSD
     const isFallback = $derived(
-        !!dmarcRecord?.domain && !!fromDomain && dmarcRecord.domain !== fromDomain,
+        dmarcRecord?.policy_source
+            ? dmarcRecord.policy_source !== "author"
+            : !!dmarcRecord?.domain && !!fromDomain && dmarcRecord.domain !== fromDomain,
     );
-    // A single-label domain (no dot) is a TLD/PSD level fallback
-    const isPsdFallback = $derived(isFallback && !dmarcRecord?.domain?.includes("."));
+    const isPsdFallback = $derived(
+        dmarcRecord?.policy_source
+            ? dmarcRecord.policy_source === "psd"
+            : isFallback && !dmarcRecord?.domain?.includes("."),
+    );
+
+    // A name holding several records has them all discarded, not only the first,
+    // which is the one the record field gives
+    const records = $derived.by(() => {
+        const discarded = dmarcRecord?.valid
+            ? undefined
+            : dmarcRecord?.tree_walk?.find(
+                  (step) => step.outcome === "discarded" && step.domain === dmarcRecord.domain,
+              );
+        if (discarded?.records?.length) return discarded.records;
+        return dmarcRecord?.record ? [dmarcRecord.record] : [];
+    });
+
+    const outcomeMeaning: Record<string, string> = {
+        none: "no record",
+        record: "a record",
+        invalid: "an invalid record, discarded",
+        discarded: "several records, all discarded",
+        error: "no answer",
+    };
+
+    const verificationMeaning: Record<string, string> = {
+        internal: "within the organizational domain",
+        authorized: "authorized by its host",
+        unauthorized: "not authorized by its host: receivers send it no report",
+        undetermined: "not known to be authorized by its host",
+    };
 
     const policyMeaning: Record<string, string> = {
         reject: "failing mail is rejected",
@@ -45,7 +79,9 @@
         title="Domain-based Message Authentication"
         tag="DMARC"
         status={dmarcRecord.valid ? "pass" : "fail"}
-        summary={dmarcRecord.record ?? dmarcRecord.error ?? "No DMARC record"}
+        summary={(records.length > 1 ? dmarcRecord.error : dmarcRecord.record) ??
+            dmarcRecord.error ??
+            "No DMARC record"}
         summaryFoldedOnly={!!dmarcRecord.record}
         docs={[docs.dmarc, docs.dmarcPolicy, docs.dmarcbis, docs.dmarcV1]}
         {issues}
@@ -53,9 +89,13 @@
     >
         <div class="card-body">
             <dl class="check-facts">
-                {#if dmarcRecord.record}
-                    <dt>Record</dt>
-                    <dd><code>{dmarcRecord.record}</code></dd>
+                {#if records.length > 0}
+                    <dt>{records.length > 1 ? "Records" : "Record"}</dt>
+                    <dd>
+                        {#each records as record, i (i)}
+                            <div><code>{record}</code></div>
+                        {/each}
+                    </dd>
                 {/if}
                 {#if isFallback}
                     <dt>Found at</dt>
@@ -64,9 +104,27 @@
                         <div class="small text-body-secondary">
                             {fromDomain} has no record of its own: this one is inherited from {isPsdFallback
                                 ? "the Public Suffix Domain"
-                                : "the organizational domain"} through the DMARCbis DNS tree walk, and
-                            its subdomain policy (<code>sp=</code>, or <code>p=</code> without it) applies.
+                                : "the organizational domain"} through the DNS Tree Walk.
                         </div>
+                    </dd>
+                {/if}
+                {#if dmarcRecord.organizational_domain}
+                    <dt>Organizational domain</dt>
+                    <dd><span class="font-monospace">{dmarcRecord.organizational_domain}</span></dd>
+                {/if}
+                {#if dmarcRecord.applied_policy && (isFallback || dmarcRecord.applied_tag !== "p")}
+                    <dt>Applies to {fromDomain ?? "the domain"}</dt>
+                    <dd>
+                        <code>{dmarcRecord.applied_tag}={dmarcRecord.applied_policy}</code>
+                        <span class="text-body-secondary"
+                            >, {policyMeaning[dmarcRecord.applied_policy] ?? ""}</span
+                        >
+                        {#if dmarcRecord.applied_policy_if_nonexistent}
+                            <div class="small text-body-secondary">
+                                or <code>np={dmarcRecord.applied_policy_if_nonexistent}</code> should
+                                the domain not exist, which nothing here tells.
+                            </div>
+                        {/if}
                     </dd>
                 {/if}
                 {#if dmarcRecord.policy}
@@ -85,7 +143,7 @@
                     <dt>Non-existent subdomains</dt>
                     <dd>
                         {@render policy(dmarcRecord.nonexistent_subdomain_policy)}
-                        <span class="small text-body-secondary">(np=, DMARCbis)</span>
+                        <span class="small text-body-secondary">(np=, RFC 9989)</span>
                     </dd>
                 {/if}
                 {#if dmarcRecord.test_mode}
@@ -101,7 +159,10 @@
                     <dt>Applies to</dt>
                     <dd>
                         {dmarcRecord.percentage}% of failing mail
-                        <span class="small text-body-secondary">(pct=, removed in DMARCbis)</span>
+                        <span class="small text-body-secondary"
+                            >(pct=, removed by RFC 9989, still applied by receivers following RFC
+                            7489)</span
+                        >
                     </dd>
                 {/if}
                 {#if dmarcRecord.psd === "y" || dmarcRecord.psd === "n"}
@@ -133,7 +194,46 @@
                         >
                     </dd>
                 {/if}
-                {#if dmarcRecord.record}
+                {#if dmarcRecord.failure_options}
+                    <dt>Failure reports</dt>
+                    <dd><code>fo={dmarcRecord.failure_options.join(":")}</code></dd>
+                {/if}
+                {#if dmarcRecord.report_uris?.length}
+                    <dt>Reports to</dt>
+                    <dd>
+                        <ul class="list-unstyled mb-0">
+                            {#each dmarcRecord.report_uris as uri, i (i)}
+                                <li>
+                                    <code>{uri.tag}</code>
+                                    <span class="font-monospace">{uri.uri}</span>
+                                    <span
+                                        class="small"
+                                        class:text-danger={!uri.valid ||
+                                            uri.verification === "unauthorized"}
+                                        class:text-body-secondary={uri.valid &&
+                                            uri.verification !== "unauthorized"}
+                                    >
+                                        {#if !uri.valid}
+                                            , not a valid URI
+                                        {:else if !uri.usable}
+                                            , not one every receiver supports
+                                        {:else if uri.verification}
+                                            , {verificationMeaning[uri.verification] ??
+                                                uri.verification}
+                                        {/if}
+                                    </span>
+                                    {#if uri.override?.length}
+                                        <div class="small text-body-secondary">
+                                            redirected to <span class="font-monospace"
+                                                >{uri.override.join(", ")}</span
+                                            >
+                                        </div>
+                                    {/if}
+                                </li>
+                            {/each}
+                        </ul>
+                    </dd>
+                {:else if dmarcRecord.record}
                     <dt>Reports</dt>
                     <dd>
                         {#if dmarcRecord.report_authorizations && dmarcRecord.report_authorizations.length > 0}
@@ -175,6 +275,31 @@
                                 >none requested (no <code>rua=</code> nor <code>ruf=</code>)</span
                             >
                         {/if}
+                    </dd>
+                {/if}
+                {#if dmarcRecord.unknown_tags?.length}
+                    <dt>Ignored tags</dt>
+                    <dd>
+                        {#each dmarcRecord.unknown_tags as tag, i (i)}
+                            {#if i > 0},&#32;{/if}<code>{tag.name}={tag.value}</code
+                            >{#if tag.resembles}
+                                <span class="small text-body-secondary">
+                                    (not {tag.resembles}=)</span
+                                >{/if}
+                        {/each}
+                    </dd>
+                {/if}
+                {#if dmarcRecord.tree_walk && dmarcRecord.tree_walk.length > 1}
+                    <dt>Tree walk</dt>
+                    <dd>
+                        <ol class="small mb-0 ps-3">
+                            {#each dmarcRecord.tree_walk as step, i (i)}
+                                <li>
+                                    <span class="font-monospace">_dmarc.{step.domain}</span>:
+                                    {outcomeMeaning[step.outcome] ?? step.outcome}
+                                </li>
+                            {/each}
+                        </ol>
                     </dd>
                 {/if}
                 {#if dmarcRecord.error}
