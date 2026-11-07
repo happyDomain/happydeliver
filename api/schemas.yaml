@@ -477,6 +477,7 @@ components:
             - dmarc_no_rua
             - dmarc_report_unauthorized
             - dmarc_inherited
+            - dmarc_tag_case
             - ptr_missing
             - ptr_multiple
             - fcrdns_mismatch
@@ -2095,6 +2096,15 @@ components:
             type: string
           description: Entries of the rua= and ruf= tags that are not valid reporting URIs
           example: ["dmarc@example.com"]
+        miscased_tags:
+          type: array
+          items:
+            type: string
+          description: >-
+            Tags written in a case other than their own, such as P= for p=.
+            RFC 7489 read them as the tag, but DMARCbis makes tag names
+            case-sensitive, so receivers following it ignore them.
+          example: ["P"]
         spf_alignment:
           type: string
           enum: [relaxed, strict]

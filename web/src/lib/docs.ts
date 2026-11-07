@@ -238,6 +238,7 @@ const issueDocs: Partial<Record<string, DocLink[]>> = {
     dmarc_no_rua: [docs.dmarcPolicy],
     dmarc_report_unauthorized: [docs.dmarcExternalReports],
     dmarc_inherited: [docs.dmarcPolicy],
+    dmarc_tag_case: [docs.dmarcbis],
     ptr_missing: [docs.reverseDns, docs.googleSenders],
     ptr_multiple: [docs.reverseDns],
     fcrdns_mismatch: [docs.reverseDns, docs.googleSenders],

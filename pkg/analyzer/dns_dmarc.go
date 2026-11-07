@@ -80,12 +80,14 @@ func (d *DNSAnalyzer) lookupDMARCAt(domain string) (record string, notFound bool
 	}
 }
 
-// parseDMARCTags splits a DMARC record into a tag→value map. Unlike DKIM's, its
-// tag names and keywords ignore case; the reporting URIs keep theirs.
+// parseDMARCTags splits a DMARC record into a tag→value map. Tag names are
+// case-sensitive, as in the DKIM tag lists the record takes its syntax from
+// (RFC 9989 section 4.7, RFC 6376 section 3.2): P= is an unknown tag, not p=.
+// The keywords in the values ignore case, as ABNF literals do (RFC 9989
+// section 4.8); the reporting URIs keep theirs.
 func parseDMARCTags(record string) map[string]string {
 	tags := make(map[string]string)
 	for name, value := range parseDKIMTags(record) {
-		name = strings.ToLower(name)
 		if name != "rua" && name != "ruf" {
 			value = strings.ToLower(value)
 		}
@@ -104,13 +106,30 @@ func duplicateDMARCTag(record string) string {
 		if !found {
 			continue
 		}
-		name = strings.ToLower(strings.TrimSpace(name))
+		name = strings.TrimSpace(name)
 		if seen[name] {
 			return name
 		}
 		seen[name] = true
 	}
 	return ""
+}
+
+// dmarcTagNames are the tags RFC 7489 and RFC 9989 define.
+var dmarcTagNames = []string{"v", "p", "sp", "np", "adkim", "aspf", "fo", "rua", "ruf", "t", "psd", "pct", "rf", "ri"}
+
+// miscasedDMARCTags returns the tags a record writes in a case other than their
+// own, such as P= for p=, sorted. RFC 7489 spells the tag names as ABNF
+// literals, which ignore case, so it read them as the tag; RFC 9989 no longer
+// does, leaving the case-sensitive DKIM tag names, so they are unknown tags.
+func miscasedDMARCTags(tags map[string]string) (miscased []string) {
+	for name := range tags {
+		if lower := strings.ToLower(name); lower != name && slices.Contains(dmarcTagNames, lower) {
+			miscased = append(miscased, name)
+		}
+	}
+	slices.Sort(miscased)
+	return miscased
 }
 
 // dmarcReportURI is the shape of a reporting URI: a scheme, what follows it, and
@@ -244,6 +263,9 @@ func (d *DNSAnalyzer) parseDMARCRecord(foundDomain, rawRecord string) *model.DMA
 
 	if invalid := invalidDMARCReportURIs(tags); len(invalid) > 0 {
 		rec.InvalidReportUris = &invalid
+	}
+	if miscased := miscasedDMARCTags(tags); len(miscased) > 0 {
+		rec.MiscasedTags = &miscased
 	}
 
 	if tag := duplicateDMARCTag(rawRecord); tag != "" {
@@ -539,6 +561,18 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 	}
 
 	dmarcReportIssues(&c, dmarc, domain)
+	// What the record says is already scored as receivers following RFC 9989
+	// read it, so this costs nothing more.
+	if dmarc.MiscasedTags != nil && len(*dmarc.MiscasedTags) > 0 {
+		var written, meant []string
+		for _, name := range *dmarc.MiscasedTags {
+			written = append(written, name+"=")
+			meant = append(meant, strings.ToLower(name)+"=")
+		}
+		c.note(newIssue(model.IssueTypeDmarcTagCase, model.IssueSeverityMedium, domain,
+			fmt.Sprintf("The record writes %s, which RFC 7489 read as %s. DMARCbis (RFC 9989) makes tag names case-sensitive, so receivers following it ignore the tag.", strings.Join(written, ", "), strings.Join(meant, ", ")),
+			fmt.Sprintf("Write the tag names in lower case: %s.", strings.Join(meant, ", "))))
+	}
 
 	var deprecated []string
 	if dmarc.DeprecatedRf != nil && *dmarc.DeprecatedRf {

@@ -260,9 +260,11 @@ func TestParseDMARCRecordPolicy(t *testing.T) {
 			expectedPolicy: "reject",
 		},
 		{
+			// Tag names are case-sensitive: P= is an unknown tag, so the
+			// record has no policy
 			name:           "Tag name in upper case",
 			record:         "v=DMARC1; P=quarantine",
-			expectedPolicy: "quarantine",
+			expectedPolicy: "unknown",
 		},
 		{
 			name:           "No policy",
@@ -412,14 +414,18 @@ func TestParseDMARCRecordDeprecatedTags(t *testing.T) {
 func TestParseDMARCRecordDuplicateTag(t *testing.T) {
 	analyzer := NewDNSAnalyzer(5*time.Second, nil)
 
-	for _, record := range []string{"v=DMARC1; p=reject; p=none", "v=DMARC1; p=reject; P=none"} {
-		rec := analyzer.parseDMARCRecord("example.com", record)
-		if rec.Valid {
-			t.Errorf("parseDMARCRecord(%q).Valid = true, want false", record)
-		}
-		if rec.Error == nil || !strings.Contains(*rec.Error, "p= tag appears more than once") {
-			t.Errorf("parseDMARCRecord(%q).Error = %v, want it to name the tag", record, rec.Error)
-		}
+	rec := analyzer.parseDMARCRecord("example.com", "v=DMARC1; p=reject; p=none")
+	if rec.Valid {
+		t.Error("Valid = true, want false")
+	}
+	if rec.Error == nil || !strings.Contains(*rec.Error, "p= tag appears more than once") {
+		t.Errorf("Error = %v, want it to name the tag", rec.Error)
+	}
+
+	// P= is another tag, which receivers ignore: p=reject stands
+	other := analyzer.parseDMARCRecord("example.com", "v=DMARC1; p=reject; P=none")
+	if !other.Valid || string(utils.Deref(other.Policy)) != "reject" {
+		t.Errorf("Valid = %v, Policy = %v, want a valid p=reject: %v", other.Valid, utils.Deref(other.Policy), utils.Deref(other.Error))
 	}
 
 	if rec := analyzer.parseDMARCRecord("example.com", "v=DMARC1; p=reject; sp=none"); !rec.Valid {
@@ -871,5 +877,31 @@ func TestParseDMARCRecordPercentage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDMARCMiscasedTags(t *testing.T) {
+	analyzer := NewDNSAnalyzer(5*time.Second, nil)
+
+	rec := analyzer.parseDMARCRecord("example.com", "v=DMARC1; p=none; SP=reject; Adkim=s; X=1")
+	if got := strings.Join(utils.Deref(rec.MiscasedTags), ","); got != "Adkim,SP" {
+		t.Fatalf("MiscasedTags = %q, want \"Adkim,SP\"", got)
+	}
+	_, issues := analyzer.calculateDMARCScore(&model.DNSResults{FromDomain: "example.com", DmarcRecord: rec})
+	var found bool
+	for _, issue := range issues {
+		if issue.Type == model.IssueTypeDmarcTagCase {
+			found = true
+			if !strings.Contains(issue.Message, "Adkim=, SP=") || !strings.Contains(issue.Message, "RFC 7489 read as adkim=, sp=") {
+				t.Errorf("Message = %q, want it to name the tags", issue.Message)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("no %s issue in %v", model.IssueTypeDmarcTagCase, issues)
+	}
+
+	if rec := analyzer.parseDMARCRecord("example.com", "v=DMARC1; p=REJECT"); rec.MiscasedTags != nil {
+		t.Errorf("MiscasedTags = %v for a value in upper case, want none", *rec.MiscasedTags)
 	}
 }
