@@ -381,17 +381,20 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 		}
 	}
 
-	// pct= scaling (deprecated in DMARCbis, kept for backward compatibility).
-	// pct=0 is an anti-pattern: score it as zero enforcement.
-	if dmarc.Percentage != nil && *dmarc.Percentage < 100 {
+	// pct= is a tag RFC 9989 removes, which receivers following it ignore
+	// like any other they do not know (sections 4.7 and 9.3): it costs
+	// nothing, but receivers still following RFC 7489 apply it.
+	if dmarc.Percentage != nil {
 		pct := *dmarc.Percentage
-		c.cap(c.score*pct/100, newIssue(model.IssueTypeDmarcPct, model.IssueSeverityMedium, domain,
-			fmt.Sprintf("The policy applies to %d%% of failing mail; the rest is treated as if the policy were one level softer. The pct= tag is also removed in DMARCbis.", pct),
-			"Remove pct= to apply the policy to all mail; use t=y instead if you need a test phase."))
-	} else if dmarc.DeprecatedPct != nil && *dmarc.DeprecatedPct {
-		c.note(newIssue(model.IssueTypeDmarcPctDeprecated, model.IssueSeverityInfo, domain,
-			"pct=100 is the default and DMARCbis removes the tag.",
-			"Remove pct= from the record."))
+		severity := model.IssueSeverityInfo
+		message := "pct=100 is the default of RFC 7489, and RFC 9989 removes the tag."
+		advice := "Remove pct= from the record."
+		if pct < 100 {
+			severity = model.IssueSeverityLow
+			message = fmt.Sprintf("RFC 9989 removes pct=: receivers following it apply the policy to all failing mail, while those still following RFC 7489 apply it to %d%% of it only, and treat the rest as if the policy were one level softer.", pct)
+			advice = "Remove pct=, and use t=y instead while testing, which RFC 9989 introduces in its place (appendix A.6)."
+		}
+		c.note(newIssue(model.IssueTypeDmarcPctIgnored, severity, domain, message, advice))
 	}
 
 	// A policy that does not exist, which rua= saved from being ignored: on

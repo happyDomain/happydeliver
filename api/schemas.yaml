@@ -470,6 +470,7 @@ components:
             - dmarc_test_mode
             - dmarc_pct
             - dmarc_pct_deprecated
+            - dmarc_pct_ignored
             - dmarc_sp_weaker
             - dmarc_np_weaker
             - dmarc_deprecated_tags

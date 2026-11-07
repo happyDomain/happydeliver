@@ -244,17 +244,18 @@ func TestDMARCScoreIssues(t *testing.T) {
 		{"quarantine", &model.DMARCRecord{Valid: true, Policy: policy("quarantine")}, 80, []model.IssueType{model.IssueTypeDmarcPolicyQuarantine}},
 		{"reject in test mode", &model.DMARCRecord{Valid: true, Policy: policy("reject"), TestMode: utils.PtrTo(true)}, 80, []model.IssueType{model.IssueTypeDmarcTestMode}},
 		{"weaker subdomains", &model.DMARCRecord{Valid: true, Policy: policy("reject"), SubdomainPolicy: utils.PtrTo(model.DMARCRecordSubdomainPolicy("none"))}, 75, []model.IssueType{model.IssueTypeDmarcSpWeaker}},
-		{"half applied", &model.DMARCRecord{Valid: true, Policy: policy("reject"), Percentage: utils.PtrTo(50)}, 52, []model.IssueType{model.IssueTypeDmarcPct}},
+		// RFC 9989 removes pct=, which costs nothing anymore
+		{"half applied", &model.DMARCRecord{Valid: true, Policy: policy("reject"), Percentage: utils.PtrTo(50)}, 105, []model.IssueType{model.IssueTypeDmarcPctIgnored}},
 		{"quarantine in test mode", &model.DMARCRecord{Valid: true, Policy: policy("quarantine"), TestMode: utils.PtrTo(true)}, 55, []model.IssueType{model.IssueTypeDmarcPolicyQuarantine, model.IssueTypeDmarcTestMode}},
 		// t=y has no level below none to soften it to
 		{"none in test mode", &model.DMARCRecord{Valid: true, Policy: policy("none"), TestMode: utils.PtrTo(true)}, 55, []model.IssueType{model.IssueTypeDmarcPolicyNone}},
 		{"weaker non-existent subdomains", &model.DMARCRecord{Valid: true, Policy: policy("reject"), NonexistentSubdomainPolicy: utils.PtrTo(model.DMARCRecordNonexistentSubdomainPolicy("none"))}, 75, []model.IssueType{model.IssueTypeDmarcNpWeaker}},
 		// Strict alignment earns 10 above 100, which absorb as much of a quarantine
 		{"strict alignment absorbs a quarantine", &model.DMARCRecord{Valid: true, Policy: policy("quarantine"), SpfAlignment: utils.PtrTo(model.DMARCRecordSpfAlignmentStrict), DkimAlignment: utils.PtrTo(model.DMARCRecordDkimAlignmentStrict)}, 90, []model.IssueType{model.IssueTypeDmarcPolicyQuarantine}},
-		{"pct=0", &model.DMARCRecord{Valid: true, Policy: policy("reject"), Percentage: utils.PtrTo(0)}, 0, []model.IssueType{model.IssueTypeDmarcPct}},
+		{"pct=0", &model.DMARCRecord{Valid: true, Policy: policy("reject"), Percentage: utils.PtrTo(0)}, 105, []model.IssueType{model.IssueTypeDmarcPctIgnored}},
 		// sp=quarantine matches the policy in effect once t=y applies
 		{"sp judged against the policy in effect", &model.DMARCRecord{Valid: true, Policy: policy("reject"), TestMode: utils.PtrTo(true), SubdomainPolicy: utils.PtrTo(model.DMARCRecordSubdomainPolicy("quarantine"))}, 80, []model.IssueType{model.IssueTypeDmarcTestMode}},
-		{"deprecated tags", &model.DMARCRecord{Valid: true, Policy: policy("reject"), DeprecatedRf: utils.PtrTo(true), DeprecatedPct: utils.PtrTo(true), Percentage: utils.PtrTo(100)}, 105, []model.IssueType{model.IssueTypeDmarcPctDeprecated, model.IssueTypeDmarcDeprecatedTags}},
+		{"deprecated tags", &model.DMARCRecord{Valid: true, Policy: policy("reject"), DeprecatedRf: utils.PtrTo(true), DeprecatedPct: utils.PtrTo(true), Percentage: utils.PtrTo(100)}, 105, []model.IssueType{model.IssueTypeDmarcPctIgnored, model.IssueTypeDmarcDeprecatedTags}},
 	}
 
 	for _, tt := range tests {
