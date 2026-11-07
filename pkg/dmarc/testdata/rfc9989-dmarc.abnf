@@ -1,0 +1,30 @@
+; RFC 9989 section 4.8, Formal Definition, as published
+dmarc-uri     = URI
+                ; "URI" is imported from [RFC3986];
+                ; commas (ASCII 0x2C) and exclamation
+                ; points (ASCII 0x21) MUST be
+                ; encoded
+obs-dmarc-uri = dmarc-uri obs-dmarc-report-size
+                ; Obsolete syntax, reporters should ignore the
+                ; obs-dmarc-report-size if it is found in a
+                ; DMARC Policy Record.
+obs-dmarc-report-size = "!" 1*DIGIT [ "k" / "m" / "g" / "t" ]
+dmarc-sep     = *WSP ";" *WSP
+equals        = *WSP "=" *WSP
+dmarc-record  = dmarc-version *(dmarc-sep dmarc-tag) [dmarc-sep]
+dmarc-tag     = 1*ALPHA equals 1*dmarc-value
+; any printing characters but semicolon
+dmarc-value   = %x20-3A / %x3C-7E
+dmarc-version = "v" equals %s"DMARC1" ; case sensitive
+; specialized syntax of DMARC values
+dmarc-request = "none" / "quarantine" / "reject"
+dmarc-yorn    = "y" / "n"
+dmarc-psd     = "y" / "n" / "u"
+dmarc-rors    = "r" / "s"
+dmarc-urilist = (dmarc-uri / obs-dmarc-uri)
+                *(*WSP "," *WSP (dmarc-uri / obs-dmarc-uri))
+dmarc-fo      = ("0" / "1") *(":" dmarc-afrf)
+              / dmarc-afrf [":" ("0" / "1")] [":" dmarc-afrf]
+              / *(dmarc-afrf ":") ("0" / "1")
+dmarc-afrf    = "d" / "s"
+                ; each may appear at most once in dmarc-fo

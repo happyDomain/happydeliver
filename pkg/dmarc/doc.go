@@ -42,6 +42,17 @@
 //   - The version is a whole tag value: v=DMARC1x is no DMARC record.
 //   - A record starting with v=DMARC1 whose tag list is invalid is no valid
 //     record: the DNS Tree Walk goes on above it, as it does above none.
+//   - The host of a mailto URI, which has no authority component, is the
+//     domain of its address, for the verification of external destinations
+//     (RFC 9990 section 4). RFC 9989 section 11.6 refers to section 3 of RFC
+//     9990 for it, where it is section 4.
+//
+// The grammar of section 4.8, and the URI rule of RFC 3986 it imports, are
+// written by hand, one function per rule. The tests check them against the
+// grammars as the RFCs publish them, read by an ABNF interpreter: on strings
+// derived from each rule, and on mutations of them. The two only part where
+// the readings above apply: a value of whitespace alone, which the package
+// reads as no value, and whitespace ending the record.
 //
 // One thing the package leaves to its caller: whether the Author Domain
 // exists, which decides between sp and np (section 4.10.1). RFC 8020 has it
