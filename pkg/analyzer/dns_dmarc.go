@@ -64,15 +64,37 @@ func (d *DNSAnalyzer) dmarcWalker() *dmarc.Walker {
 	return dmarc.NewWalker(dmarcResolver{d})
 }
 
-// checkDMARCRecord discovers the DMARC record applying to a domain (RFC 9989
-// section 4.10.1).
-func (d *DNSAnalyzer) checkDMARCRecord(domain string) *model.DMARCRecord {
+// checkDMARCRecord discovers the DMARC record applying to a domain, and the
+// policy it applies to it (RFC 9989 section 4.10.1), which depends on whether
+// a subdomain exists.
+func (d *DNSAnalyzer) checkDMARCRecord(domain string, existence dmarc.Existence) *model.DMARCRecord {
 	discovery := d.dmarcWalker().Discover(context.Background(), domain)
 	rec := dmarcRecordModel(discovery)
 	if discovery.Record != nil {
 		d.checkDMARCReportDestinations(rec, dmarcTagMap(discovery.Record))
+		rec.PolicySource = utils.PtrTo(model.DMARCRecordPolicySource(discovery.Source))
+		rec.OrganizationalDomain = utils.PtrTo(discovery.OrganizationalDomain)
+		if assessment := discovery.Assess(existence); assessment.Applies {
+			rec.AppliedPolicy = utils.PtrTo(model.DMARCRecordAppliedPolicy(assessment.Policy))
+			rec.AppliedTag = utils.PtrTo(model.DMARCRecordAppliedTag(assessment.Tag))
+			if alternative := assessment.IfNonexistent; alternative != nil {
+				rec.AppliedPolicyIfNonexistent = utils.PtrTo(model.DMARCRecordAppliedPolicyIfNonexistent(alternative.Policy))
+			}
+		}
 	}
 	return rec
+}
+
+// domainExistence is what the ReturnOK check of a domain proves of its
+// existence: records of its own, MX or address, prove it exists. Finding none
+// proves nothing, as the standard resolver does not tell a name that does not
+// exist (NXDOMAIN, RFC 8020) from one without records, and neither do records
+// found at the organizational domain instead.
+func domainExistence(reach *model.ReturnOKDomain) dmarc.Existence {
+	if reach != nil && reach.OrgDomain == nil && (utils.Deref(reach.HasMx) || utils.Deref(reach.HasAddress)) {
+		return dmarc.DomainExists
+	}
+	return dmarc.ExistenceUnknown
 }
 
 // dmarcRecordModel turns a policy discovery into the model. Without a record,
@@ -277,40 +299,37 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 		c.score += 5
 	}
 
-	// What the policy costs, as published: reject earns 25, none loses 25.
-	policy := "none"
+	// What the policy applying to the From domain costs: reject earns 25,
+	// none loses 25. It is p for the domain publishing the record, and sp or
+	// np for a subdomain (RFC 9989 section 4.10.1); a report made before
+	// that was known only has p.
+	policy, tag := "none", "p"
 	if dmarc.Policy != nil {
 		policy = string(*dmarc.Policy)
 	}
+	if dmarc.AppliedPolicy != nil {
+		policy = string(*dmarc.AppliedPolicy)
+		tag = string(utils.Deref(dmarc.AppliedTag))
+	}
 
 	// A subdomain without a record of its own falls under the record of its
-	// organizational domain, whose sp= applies to it rather than p=. The
-	// record is found under the A-labels of the From domain, which may be
-	// written in U-labels.
-	inherited := results.FromDomain != "" && dmarc.Domain != nil &&
-		domainname.ASCII(*dmarc.Domain) != domainname.ASCII(results.FromDomain)
-	// tag names the tag the applied policy comes from, for the messages to
-	// point at the one to change.
-	tag := "p"
-	if inherited {
-		if dmarc.SubdomainPolicy != nil && *dmarc.SubdomainPolicy != model.DMARCRecordSubdomainPolicyUnknown {
-			policy = string(*dmarc.SubdomainPolicy)
-			tag = "sp"
-		}
-		applied := tag + "=" + policy
+	// organizational domain, or of its PSD. The record is found under the
+	// A-labels of the From domain, which may be written in U-labels.
+	if results.FromDomain != "" && dmarc.Domain != nil &&
+		domainname.ASCII(*dmarc.Domain) != domainname.ASCII(results.FromDomain) {
 		c.note(newIssue(model.IssueTypeDmarcInherited, model.IssueSeverityInfo, results.FromDomain,
-			fmt.Sprintf("%s publishes no DMARC record of its own: receivers apply the one of %s, and its %s.", results.FromDomain, *dmarc.Domain, applied),
+			fmt.Sprintf("%s publishes no DMARC record of its own: receivers apply the one of %s, and its %s=%s.", results.FromDomain, *dmarc.Domain, tag, policy),
 			fmt.Sprintf("Nothing to do if this policy suits %s; publish a record at _dmarc.%s to give it another.", results.FromDomain, results.FromDomain)))
 	}
 	switch policy {
 	case "quarantine":
 		c.deduct(25, newIssue(model.IssueTypeDmarcPolicyQuarantine, model.IssueSeverityLow, domain,
-			fmt.Sprintf("%[1]s=quarantine sends failing mail to spam; %[1]s=reject is the strongest protection.", tag),
+			fmt.Sprintf("%s=quarantine sends failing mail to spam; %s=reject is the strongest protection.", tag, tag),
 			fmt.Sprintf("Move to %s=reject once you are confident all your legitimate mail passes.", tag)))
 	case "none":
 		c.deduct(50, newIssue(model.IssueTypeDmarcPolicyNone, model.IssueSeverityLow, domain,
 			"Mail failing DMARC is delivered as usual, so your domain is not protected from spoofing.",
-			fmt.Sprintf("Once the aggregate reports show all your legitimate mail passing, move to %[1]s=quarantine, then %[1]s=reject.", tag)))
+			fmt.Sprintf("Once the aggregate reports show all your legitimate mail passing, move to %s=quarantine, then %s=reject.", tag, tag)))
 	}
 
 	// DMARCbis t=y downgrades the policy one level, which costs what that
@@ -332,9 +351,11 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 		}
 	}
 
-	// Subdomain policy (sp tag): one weaker than the policy in effect costs 30
+	// Subdomain policy (sp tag): one weaker than the policy in effect costs
+	// 30. When sp is what applies to the From domain, what it costs is
+	// already charged above.
 	effectiveSubPolicy := effectivePolicy
-	if dmarc.SubdomainPolicy != nil && !inherited {
+	if dmarc.SubdomainPolicy != nil && tag == "p" {
 		effectiveSubPolicy = string(*dmarc.SubdomainPolicy)
 		if policyStrength(effectiveSubPolicy) < policyStrength(effectivePolicy) {
 			c.deduct(30, newIssue(model.IssueTypeDmarcSpWeaker, model.IssueSeverityLow, domain,
@@ -343,8 +364,12 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 		}
 	}
 
-	// Non-existent subdomain policy (np tag, DMARCbis): same, against the subdomain policy
-	if dmarc.NonexistentSubdomainPolicy != nil {
+	// Non-existent subdomain policy (np tag, DMARCbis): same, against the
+	// subdomain policy, unless np is what applies
+	if dmarc.SubdomainPolicy != nil && tag == "sp" {
+		effectiveSubPolicy = string(*dmarc.SubdomainPolicy)
+	}
+	if dmarc.NonexistentSubdomainPolicy != nil && tag != "np" {
 		np := string(*dmarc.NonexistentSubdomainPolicy)
 		if policyStrength(np) < policyStrength(effectiveSubPolicy) {
 			c.deduct(30, newIssue(model.IssueTypeDmarcNpWeaker, model.IssueSeverityLow, domain,

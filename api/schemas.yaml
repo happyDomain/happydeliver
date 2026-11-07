@@ -2048,6 +2048,30 @@ components:
           type: string
           description: Domain at which the DMARC record was found (may differ from From domain when organizational domain fallback was used)
           example: "example.com"
+        policy_source:
+          type: string
+          enum: [author, organizational, psd]
+          description: "Where the record applied was found (RFC 9989 section 4.10.1): at the From domain, at its Organizational Domain, or at its Public Suffix Domain"
+          example: "organizational"
+        organizational_domain:
+          type: string
+          description: "Organizational Domain of the From domain, found by the DNS Tree Walk (RFC 9989 section 4.10.2)"
+          example: "example.com"
+        applied_policy:
+          type: string
+          enum: [none, quarantine, reject]
+          description: "Policy applying to mail from the From domain that fails DMARC: p for the domain publishing the record, sp for an existing subdomain, np for one that does not exist (RFC 9989 section 4.10.1), before any t=y"
+          example: "quarantine"
+        applied_tag:
+          type: string
+          enum: [p, sp, np]
+          description: Tag the applied policy comes from
+          example: "sp"
+        applied_policy_if_nonexistent:
+          type: string
+          enum: [none, quarantine, reject]
+          description: "Set when nothing tells whether the From domain exists and sp and np disagree: the np policy, which applies instead if it does not, applied_policy being the sp one"
+          example: "reject"
         policy:
           type: string
           enum: [none, quarantine, reject, unknown]

@@ -32,6 +32,7 @@ import (
 
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/utils"
+	"git.happydns.org/happyDeliver/pkg/dmarc"
 )
 
 // mockDNSResolver maps domain names to TXT records for testing.
@@ -205,7 +206,7 @@ func TestCheckDMARCRecordFallback(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			analyzer := newMockAnalyzer(tt.txt, tt.errMap)
-			result := analyzer.checkDMARCRecord(tt.domain)
+			result := analyzer.checkDMARCRecord(tt.domain, domainExistence(nil))
 
 			if result.Valid != tt.wantValid {
 				t.Errorf("Valid = %v, want %v", result.Valid, tt.wantValid)
@@ -576,7 +577,7 @@ func TestCheckDMARCRecordMultipleRecords(t *testing.T) {
 		"_dmarc.mail.example.com": {"v=DMARC1; p=reject", "v=DMARC1; p=none"},
 	}, nil)
 
-	rec := analyzer.checkDMARCRecord("mail.example.com")
+	rec := analyzer.checkDMARCRecord("mail.example.com", domainExistence(nil))
 	if rec.Valid {
 		t.Error("Valid = true, want false: both records are discarded")
 	}
@@ -599,10 +600,97 @@ func TestCheckDMARCRecordMultipleRecordsWalkOn(t *testing.T) {
 		"_dmarc.example.com":      {"v=DMARC1; p=quarantine"},
 	}, nil)
 
-	rec := analyzer.checkDMARCRecord("mail.example.com")
+	rec := analyzer.checkDMARCRecord("mail.example.com", domainExistence(nil))
 	if !rec.Valid || utils.Deref(rec.Domain) != "example.com" || string(utils.Deref(rec.Policy)) != "quarantine" {
 		t.Errorf("Valid = %v, Domain = %q, Policy = %q, want the record of example.com: the walk goes on past discarded records",
 			rec.Valid, utils.Deref(rec.Domain), utils.Deref(rec.Policy))
+	}
+}
+
+// TestDMARCAppliedPolicy scores the policy applying to the From domain, which
+// for a subdomain is sp or np of the record above it (RFC 9989 section
+// 4.10.1), and charges a weaker sp once.
+func TestDMARCAppliedPolicy(t *testing.T) {
+	const parent = "v=DMARC1; p=reject; sp=none; np=quarantine; rua=mailto:dmarc@example.com"
+	tests := []struct {
+		name      string
+		domain    string
+		existence dmarc.Existence
+		policy    string
+		tag       string
+		score     int
+		issues    []model.IssueType
+	}{
+		{"the domain publishing the record", "example.com", dmarc.ExistenceUnknown, "reject", "p", 75,
+			[]model.IssueType{model.IssueTypeDmarcSpWeaker}},
+		{"an existing subdomain", "mail.example.com", dmarc.DomainExists, "none", "sp", 55,
+			[]model.IssueType{model.IssueTypeDmarcInherited, model.IssueTypeDmarcPolicyNone}},
+		{"a subdomain that does not exist", "nowhere.example.com", dmarc.DomainDoesNotExist, "quarantine", "np", 80,
+			[]model.IssueType{model.IssueTypeDmarcInherited, model.IssueTypeDmarcPolicyQuarantine}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			analyzer := newMockAnalyzer(map[string][]string{"_dmarc.example.com": {parent}}, nil)
+			rec := analyzer.checkDMARCRecord(tt.domain, tt.existence)
+			if got := string(utils.Deref(rec.AppliedPolicy)); got != tt.policy || string(utils.Deref(rec.AppliedTag)) != tt.tag {
+				t.Fatalf("applied %q from %q, want %q from %q", got, utils.Deref(rec.AppliedTag), tt.policy, tt.tag)
+			}
+			if utils.Deref(rec.OrganizationalDomain) != "example.com" {
+				t.Errorf("OrganizationalDomain = %q", utils.Deref(rec.OrganizationalDomain))
+			}
+
+			score, issues := analyzer.calculateDMARCScore(&model.DNSResults{FromDomain: tt.domain, DmarcRecord: rec})
+			var types []model.IssueType
+			for _, issue := range issues {
+				types = append(types, issue.Type)
+			}
+			if score != tt.score || !slices.Equal(types, tt.issues) {
+				t.Errorf("score = %d, issues = %v, want %d, %v", score, types, tt.score, tt.issues)
+			}
+		})
+	}
+}
+
+func TestDMARCAppliedPolicyUndetermined(t *testing.T) {
+	analyzer := newMockAnalyzer(map[string][]string{"_dmarc.example.com": {"v=DMARC1; p=reject; sp=none; np=quarantine"}}, nil)
+	rec := analyzer.checkDMARCRecord("mail.example.com", dmarc.ExistenceUnknown)
+	if string(utils.Deref(rec.AppliedPolicy)) != "none" || string(utils.Deref(rec.AppliedPolicyIfNonexistent)) != "quarantine" {
+		t.Errorf("applied %v, if nonexistent %v, want none and quarantine", utils.Deref(rec.AppliedPolicy), utils.Deref(rec.AppliedPolicyIfNonexistent))
+	}
+}
+
+// TestDMARCRecordOfIDNFromDomain: a From domain written in U-labels finds its
+// record under its A-labels (RFC 9989 section 5.3.1), which is its own record
+// and not one it inherits.
+func TestDMARCRecordOfIDNFromDomain(t *testing.T) {
+	analyzer := newMockAnalyzer(map[string][]string{"_dmarc.xn--bcher-kva.example": {"v=DMARC1; p=reject; rua=mailto:dmarc@xn--bcher-kva.example"}}, nil)
+	rec := analyzer.checkDMARCRecord("bücher.example", dmarc.DomainExists)
+	if !rec.Valid || string(utils.Deref(rec.AppliedPolicy)) != "reject" || utils.Deref(rec.PolicySource) != model.DMARCRecordPolicySourceAuthor {
+		t.Fatalf("Valid = %v, applied %q from %q, want reject from the author domain", rec.Valid, utils.Deref(rec.AppliedPolicy), utils.Deref(rec.PolicySource))
+	}
+
+	_, issues := analyzer.calculateDMARCScore(&model.DNSResults{FromDomain: "bücher.example", DmarcRecord: rec})
+	if issue := hasIssue(issues, model.IssueTypeDmarcInherited); issue != nil {
+		t.Errorf("unexpected %s issue: %s", issue.Type, issue.Message)
+	}
+}
+
+func TestDomainExistence(t *testing.T) {
+	tests := []struct {
+		reach *model.ReturnOKDomain
+		want  dmarc.Existence
+	}{
+		{nil, dmarc.ExistenceUnknown},
+		{&model.ReturnOKDomain{HasMx: utils.PtrTo(true)}, dmarc.DomainExists},
+		{&model.ReturnOKDomain{HasAddress: utils.PtrTo(true)}, dmarc.DomainExists},
+		{&model.ReturnOKDomain{HasMx: utils.PtrTo(false), HasAddress: utils.PtrTo(false)}, dmarc.ExistenceUnknown},
+		{&model.ReturnOKDomain{HasMx: utils.PtrTo(true), OrgDomain: utils.PtrTo("example.com")}, dmarc.ExistenceUnknown},
+	}
+	for _, tt := range tests {
+		if got := domainExistence(tt.reach); got != tt.want {
+			t.Errorf("domainExistence(%+v) = %v, want %v", tt.reach, got, tt.want)
+		}
 	}
 }
 
@@ -611,7 +699,7 @@ func TestCheckDMARCRecordIgnoresOtherTXT(t *testing.T) {
 		"_dmarc.example.com": {"unrelated=1", "v=DMARC1; p=reject"},
 	}, nil)
 
-	if rec := analyzer.checkDMARCRecord("example.com"); !rec.Valid {
+	if rec := analyzer.checkDMARCRecord("example.com", domainExistence(nil)); !rec.Valid {
 		t.Errorf("Valid = false: %s", utils.Deref(rec.Error))
 	}
 }

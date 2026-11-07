@@ -266,7 +266,7 @@ func (d *DNSAnalyzer) AnalyzeDNS(email *mailmsg.Message, headersResults *model.H
 
 	// Check DMARC record (for From domain - DMARC protects the visible sender)
 	// DMARC validates alignment between SPF/DKIM and the From domain
-	results.DmarcRecord = d.checkDMARCRecord(fromDomain)
+	results.DmarcRecord = d.checkDMARCRecord(fromDomain, domainExistence(results.ReturnOk.From))
 
 	// Check BIMI record (for From domain - branding is based on visible sender).
 	// The local-part goes with it: a record publishing an lps= tag reserves a
@@ -292,7 +292,8 @@ func (d *DNSAnalyzer) AnalyzeBIMIOnly(domain, selector, localPart string) (*mode
 		selector = "default"
 	}
 
-	dmarc := d.checkDMARCRecord(domain)
+	// No other lookup tells whether the domain exists
+	dmarc := d.checkDMARCRecord(domain, domainExistence(nil))
 
 	return d.checkBIMIRecord(domain, selector, localPart, dmarc), dmarc
 }
@@ -331,7 +332,7 @@ func (d *DNSAnalyzer) AnalyzeDomainOnly(domain string) *model.DNSResults {
 	}
 
 	// Check DMARC record
-	results.DmarcRecord = d.checkDMARCRecord(domain)
+	results.DmarcRecord = d.checkDMARCRecord(domain, domainExistence(results.ReturnOk.From))
 
 	// Check BIMI record with default selector. There is no message here, so
 	// no sending address either: a local-part selector cannot be resolved,

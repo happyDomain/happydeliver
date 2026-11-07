@@ -28,6 +28,7 @@ import (
 
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/utils"
+	"git.happydns.org/happyDeliver/pkg/dmarc"
 )
 
 func TestParseDMARCReportURI(t *testing.T) {
@@ -57,7 +58,7 @@ func TestDMARCReportDestinations(t *testing.T) {
 		"example.com._report._dmarc.ok.example.net": {"v=DMARC1"},
 	}}
 	d := newFakeAnalyzer(f)
-	rec := d.checkDMARCRecord("example.com")
+	rec := d.checkDMARCRecord("example.com", dmarc.ExistenceUnknown)
 	if len(deref(rec.Rua)) != 2 || len(deref(rec.Ruf)) != 3 {
 		t.Fatalf("rua = %v, ruf = %v", deref(rec.Rua), deref(rec.Ruf))
 	}
@@ -92,7 +93,7 @@ func TestDMARCReportDestinations(t *testing.T) {
 
 func TestDMARCNoRua(t *testing.T) {
 	d := newFakeAnalyzer(&fakeResolver{txt: map[string][]string{"_dmarc.example.com": {"v=DMARC1; p=reject"}}})
-	rec := d.checkDMARCRecord("example.com")
+	rec := d.checkDMARCRecord("example.com", dmarc.ExistenceUnknown)
 	_, issues := d.calculateDMARCScore(&model.DNSResults{FromDomain: "example.com", DmarcRecord: rec})
 	issue := hasIssue(issues, model.IssueTypeDmarcNoRua)
 	if issue == nil || issue.Severity != model.IssueSeverityLow || *issue.Penalty != 0 {
@@ -104,7 +105,7 @@ func TestDMARCInheritedAppliesSp(t *testing.T) {
 	d := newFakeAnalyzer(&fakeResolver{txt: map[string][]string{
 		"_dmarc.example.com": {"v=DMARC1; p=reject; sp=none; rua=mailto:d@example.com"},
 	}})
-	rec := d.checkDMARCRecord("news.example.com")
+	rec := d.checkDMARCRecord("news.example.com", dmarc.ExistenceUnknown)
 	if utils.Deref(rec.Domain) != "example.com" {
 		t.Fatalf("record found at %v, want example.com", rec.Domain)
 	}
@@ -123,13 +124,13 @@ func TestDMARCInheritedAppliesSp(t *testing.T) {
 	d = newFakeAnalyzer(&fakeResolver{txt: map[string][]string{
 		"_dmarc.example.com": {"v=DMARC1; p=reject; sp=quarantine; rua=mailto:d@example.com"},
 	}})
-	_, issues = d.calculateDMARCScore(&model.DNSResults{FromDomain: "news.example.com", DmarcRecord: d.checkDMARCRecord("news.example.com")})
+	_, issues = d.calculateDMARCScore(&model.DNSResults{FromDomain: "news.example.com", DmarcRecord: d.checkDMARCRecord("news.example.com", dmarc.ExistenceUnknown)})
 	if issue := hasIssue(issues, model.IssueTypeDmarcPolicyQuarantine); issue == nil || !strings.HasPrefix(issue.Message, "sp=quarantine") || !strings.Contains(utils.Deref(issue.Advice), "sp=reject") {
 		t.Errorf("dmarc_policy_quarantine = %+v, want sp= named", issue)
 	}
 
 	// The organizational domain itself is judged on p=
-	_, issues = d.calculateDMARCScore(&model.DNSResults{FromDomain: "example.com", DmarcRecord: d.checkDMARCRecord("example.com")})
+	_, issues = d.calculateDMARCScore(&model.DNSResults{FromDomain: "example.com", DmarcRecord: d.checkDMARCRecord("example.com", dmarc.ExistenceUnknown)})
 	if hasIssue(issues, model.IssueTypeDmarcInherited) != nil || hasIssue(issues, model.IssueTypeDmarcSpWeaker) == nil {
 		t.Errorf("issues = %v, want dmarc_sp_weaker only", issueTypes(issues))
 	}
@@ -143,7 +144,7 @@ func TestDMARCReportDestinationLookupFailure(t *testing.T) {
 		err: map[string]error{"example.com._report._dmarc.vendor.example.net": &net.DNSError{Err: "i/o timeout", IsTimeout: true}},
 	}
 	d := newFakeAnalyzer(f)
-	rec := d.checkDMARCRecord("example.com")
+	rec := d.checkDMARCRecord("example.com", dmarc.ExistenceUnknown)
 	dests := deref(rec.ReportAuthorizations)
 	if len(dests) != 1 || !utils.Deref(dests[0].External) || dests[0].Authorized != nil {
 		t.Fatalf("destinations = %+v, want one external, its consent unknown", dests)
