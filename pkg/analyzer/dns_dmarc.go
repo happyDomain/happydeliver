@@ -261,6 +261,21 @@ func dmarcModel(domain, raw string, r *dmarc.Record, err error) *model.DMARCReco
 		}
 	}
 
+	if options := r.EffectiveFailureOptions(); options != nil {
+		fo := make([]model.DMARCRecordFailureOptions, 0, len(options))
+		for _, option := range options {
+			fo = append(fo, model.DMARCRecordFailureOptions(option))
+		}
+		rec.FailureOptions = &fo
+	}
+	for _, tag := range r.Unknown {
+		unknown := model.DMARCUnknownTag{Name: tag.Name, Value: tag.Value}
+		if resembles := tag.Resembles(); resembles != "" {
+			unknown.Resembles = &resembles
+		}
+		rec.UnknownTags = utils.PtrTo(append(utils.Deref(rec.UnknownTags), unknown))
+	}
+
 	var invalid []string
 	for _, diagnostic := range r.Diagnostics {
 		if diagnostic.Tag == "rua" || diagnostic.Tag == "ruf" {
@@ -505,6 +520,16 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 		c.deduct(10, newIssue(model.IssueTypeDmarcReportUriInvalid, model.IssueSeverityLow, domain,
 			fmt.Sprintf("Receivers cannot send reports to %s: it is not a valid reporting URI.", strings.Join(*dmarc.InvalidReportUris, ", ")),
 			"Write each address as a URI, such as rua=mailto:dmarc@example.com, and separate them with commas."))
+	}
+
+	// Tags receivers ignore. One that only differs from a known tag by case
+	// gets a dmarc_tag_case issue instead.
+	for _, tag := range utils.Deref(dmarc.UnknownTags) {
+		if tag.Resembles == nil {
+			c.note(newIssue(model.IssueTypeDmarcUnknownTag, model.IssueSeverityInfo, domain,
+				fmt.Sprintf("%s= is no DMARC tag, so receivers ignore it.", tag.Name),
+				fmt.Sprintf("Remove %s= from the record, unless a tag of that name is meant for a later version of DMARC.", tag.Name)))
+		}
 	}
 
 	dmarcReportIssues(&c, dmarc, domain)

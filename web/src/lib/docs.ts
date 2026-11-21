@@ -234,6 +234,7 @@ const issueDocs: Partial<Record<string, DocLink[]>> = {
     dmarc_pct_deprecated: [docs.dmarcbis],
     dmarc_pct_ignored: [docs.dmarcbis],
     dmarc_records_discarded: [docs.dmarcTreeWalk],
+    dmarc_unknown_tag: [docs.dmarcPolicy],
     dmarc_sp_weaker: [docs.dmarcPolicy],
     dmarc_np_weaker: [docs.dmarcbis],
     dmarc_deprecated_tags: [docs.dmarcbis],

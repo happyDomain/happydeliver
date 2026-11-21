@@ -472,6 +472,7 @@ components:
             - dmarc_pct_deprecated
             - dmarc_pct_ignored
             - dmarc_records_discarded
+            - dmarc_unknown_tag
             - dmarc_sp_weaker
             - dmarc_np_weaker
             - dmarc_deprecated_tags
@@ -2070,6 +2071,17 @@ components:
           enum: [p, sp, np]
           description: Tag the applied policy comes from
           example: "sp"
+        failure_options:
+          type: array
+          items:
+            type: string
+            enum: ["0", "1", d, s]
+          description: "The fo= tag as receivers read it, the default 0 included; absent without a ruf= tag, which it is ignored without (RFC 9989 section 4.7)"
+        unknown_tags:
+          type: array
+          description: "Tags no registry lists, which receivers ignore (RFC 9989 section 4.7)"
+          items:
+            $ref: '#/components/schemas/DMARCUnknownTag'
         report_uris:
           type: array
           description: "Every entry of the rua= and ruf= tags, and where reports to it stand (RFC 9989 section 4.7, RFC 9990 section 4)"
@@ -2225,6 +2237,23 @@ components:
             for a destination within the organizational domain, which needs no
             authorization, and when the lookup failed, so that nothing is known.
           example: true
+
+    DMARCUnknownTag:
+      type: object
+      required:
+        - name
+        - value
+      properties:
+        name:
+          type: string
+          example: "P"
+        value:
+          type: string
+          example: "reject"
+        resembles:
+          type: string
+          description: "The known tag whose name differs only by case: tag names are case-sensitive, so this one is unknown"
+          example: "p"
 
     DMARCReportURI:
       type: object

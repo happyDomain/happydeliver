@@ -93,6 +93,7 @@ const issueLabels: Record<Issue["type"], string> = {
     dmarc_pct_deprecated: "DMARC record uses the deprecated pct= tag",
     dmarc_pct_ignored: "DMARC record uses pct=, which RFC 9989 removes",
     dmarc_records_discarded: "A DMARC record is discarded",
+    dmarc_unknown_tag: "DMARC record holds a tag receivers ignore",
     dmarc_sp_weaker: "Subdomains are less protected than the domain",
     dmarc_np_weaker: "Non-existent subdomains are less protected",
     dmarc_report_uri_invalid: "DMARC reporting address is invalid",

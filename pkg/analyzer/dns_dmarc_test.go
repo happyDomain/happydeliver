@@ -768,6 +768,35 @@ func TestDMARCReportDestinations(t *testing.T) {
 	}
 }
 
+func TestDMARCUnknownTags(t *testing.T) {
+	analyzer := NewDNSAnalyzer(5*time.Second, nil)
+	rec := analyzer.parseDMARCRecord("example.com", "v=DMARC1; p=reject; Sp=none; x=1; fo=1; ruf=mailto:f@example.com")
+
+	if got := utils.Deref(rec.FailureOptions); len(got) != 1 || got[0] != "1" {
+		t.Errorf("FailureOptions = %v, want 1", got)
+	}
+	tags := utils.Deref(rec.UnknownTags)
+	if len(tags) != 2 || utils.Deref(tags[0].Resembles) != "sp" || tags[1].Resembles != nil {
+		t.Fatalf("UnknownTags = %+v, want Sp resembling sp, then x", tags)
+	}
+
+	_, issues := analyzer.calculateDMARCScore(&model.DNSResults{FromDomain: "example.com", DmarcRecord: rec})
+	var severities []model.IssueSeverity
+	for _, issue := range issues {
+		if issue.Type == model.IssueTypeDmarcUnknownTag {
+			severities = append(severities, issue.Severity)
+		}
+	}
+	// Sp= gets a dmarc_tag_case issue instead
+	if !slices.Equal(severities, []model.IssueSeverity{model.IssueSeverityInfo}) {
+		t.Errorf("dmarc_unknown_tag severities = %v", severities)
+	}
+
+	if without := analyzer.parseDMARCRecord("example.com", "v=DMARC1; p=reject; fo=1"); without.FailureOptions != nil {
+		t.Errorf("fo without ruf = %v, want it ignored", *without.FailureOptions)
+	}
+}
+
 func TestCheckDMARCRecordIgnoresOtherTXT(t *testing.T) {
 	analyzer := newMockAnalyzer(map[string][]string{
 		"_dmarc.example.com": {"unrelated=1", "v=DMARC1; p=reject"},
