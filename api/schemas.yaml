@@ -484,6 +484,8 @@ components:
             - fcrdns_mismatch
             - helo_ptr_mismatch
             - helo_invalid
+            - ptr_unresolved_at_receipt
+            - ptr_changed_since_receipt
             - domain_disposable
             - domain_free_provider
             - domain_lapsing
@@ -910,6 +912,15 @@ components:
           items:
             $ref: '#/components/schemas/Issue'
           description: About the headers themselves, each located at the header it is about.
+        received_chain:
+          type: array
+          items:
+            $ref: '#/components/schemas/Issue'
+          description: >-
+            About the path the message took, each located at the address of the
+            hop it is about. They cost no points of the header score: what they
+            report is scored where it is checked, by the PTR and FCrDNS checks
+            and by the spam filters.
 
     HeaderCheck:
       type: object
@@ -970,7 +981,15 @@ components:
           example: "192.0.2.1"
         reverse:
           type: string
-          description: Reverse DNS (PTR record) for the IP address
+          description: Reverse DNS (PTR record) for the IP address, as resolved when the report was analysed
+          example: "mail.example.com"
+        reverse_at_receipt:
+          type: string
+          description: >-
+            Reverse DNS name the receiving server wrote in this Received header
+            when the message arrived ("from helo (name [ip])"), or "unknown"
+            when it could not confirm one. Absent when the header does not say.
+            Postfix only writes a name it forward-confirmed.
           example: "mail.example.com"
         tls:
           $ref: '#/components/schemas/TLSInfo'

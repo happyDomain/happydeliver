@@ -235,6 +235,9 @@ func (r *ReportGenerator) AnalyzeEmail(email *mailmsg.Message, opts AnalysisOpti
 		r.authAnalyzer.ReconcileXTLS(results.Authentication, inboundHop)
 	}
 	results.DNS = r.dnsAnalyzer.AnalyzeDNS(email, results.Headers, inboundHop)
+	if results.Headers != nil && results.Headers.Issues != nil {
+		results.Headers.Issues.ReceivedChain = issueList(receivedReverseIssues(inboundHop, results.DNS, results.Source))
+	}
 	if results.DNS != nil && results.DNS.FromDomain != "" {
 		results.DomainReputation = r.reputationChecker.Check(context.Background(), results.DNS.FromDomain)
 	}
@@ -437,8 +440,9 @@ func (r *ReportGenerator) GenerateReport(testID uuid.UUID, results *AnalysisResu
 	// Add headers results
 	report.HeaderAnalysis = results.Headers
 
-	// Point rspamd's Message-ID rule at the issue explaining it, once the
-	// header score has listed its issues.
+	// Point the spam filters' reverse DNS rules at the issue explaining them,
+	// once the DNS and header scores have listed their issues.
+	corroborateReverseDNS(results.Headers, results.DNS, results.SpamAssassin, results.Rspamd)
 	corroborateMessageIDHost(results.Headers, results.Rspamd)
 
 	// Add blacklist checks as a map of IP -> array of BlacklistCheck

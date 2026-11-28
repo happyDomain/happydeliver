@@ -864,6 +864,10 @@ func (h *HeaderAnalyzer) parseReceivedChain(email *mailmsg.Message) []model.Rece
 	return chain
 }
 
+// receivedReverseRegex matches the "(name [ip])" parenthetical following the
+// HELO name in a from-first Received header.
+var receivedReverseRegex = regexp.MustCompile(`(?i)^from\s+[^\s(]+\s+\(([^\s()\[\]]+)\s+\[[^\]]+\]`)
+
 // isReceivedHost tells whether a Received from/by value is a host name, an
 // address literal or a bare IP (Gmail omits the brackets).
 func isReceivedHost(s string) bool {
@@ -925,6 +929,17 @@ func (h *HeaderAnalyzer) parseReceivedHeader(receivedValue string) *model.Receiv
 				// name is what receivers penalise.
 				hop.FromInvalid = &from
 			}
+		}
+	}
+
+	// Extract the reverse name the receiving server wrote when the message
+	// arrived: "from helo (name [ip])", the form Postfix and Sendmail use. It
+	// is kept apart from Reverse, looked up again at analysis time, so the
+	// two can be compared.
+	if !isByFirst {
+		if matches := receivedReverseRegex.FindStringSubmatch(normalized); len(matches) > 1 {
+			reverse := strings.TrimSuffix(matches[1], ".")
+			hop.ReverseAtReceipt = &reverse
 		}
 	}
 
