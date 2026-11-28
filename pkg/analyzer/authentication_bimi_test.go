@@ -173,3 +173,61 @@ func TestParseBIMIAuthority(t *testing.T) {
 		}
 	}
 }
+
+// Without a verdict, the records of the sender say what a receiver would
+// have found: nothing to count when there is no record, half the points for
+// a declination or a logo no certificate vouches for.
+func TestBIMIScoreWithoutVerdict(t *testing.T) {
+	a := NewAuthenticationAnalyzer("")
+	enforced := &model.DMARCRecord{Valid: true, Policy: utils.PtrTo(model.DMARCRecordPolicy("reject"))}
+	monitoring := &model.DMARCRecord{Valid: true, Policy: utils.PtrTo(model.DMARCRecordPolicy("none"))}
+	declination := &model.BIMIRecord{Domain: "example.com", Record: utils.PtrTo("v=BIMI1; l=; a="), Valid: true, LogoUrl: utils.PtrTo("")}
+	logo := &model.BIMIRecord{Domain: "example.com", Record: utils.PtrTo("v=BIMI1; l=https://example.com/logo.svg"), Valid: true, LogoUrl: utils.PtrTo("https://example.com/logo.svg")}
+	absent := &model.BIMIRecord{Domain: "example.com", Error: utils.PtrTo("No BIMI record found")}
+	// The analysis no longer calls a record valid once one of its checks
+	// fails, the certificate's included.
+	failing := func(check string) *model.BIMIRecord {
+		return &model.BIMIRecord{
+			Domain:      "example.com",
+			Record:      utils.PtrTo("v=BIMI1; l=https://example.com/logo.svg; a=https://example.com/vmc.pem"),
+			RecordValid: utils.PtrTo(true),
+			LogoUrl:     utils.PtrTo("https://example.com/logo.svg"),
+			VmcUrl:      utils.PtrTo("https://example.com/vmc.pem"),
+			Vmc:         &model.VMCInfo{Valid: check != "vmc"},
+			Checks:      &[]model.BIMICheck{{Name: check, Status: model.BIMICheckStatusFail}},
+		}
+	}
+
+	for _, tt := range []struct {
+		name   string
+		record *model.BIMIRecord
+		dmarc  *model.DMARCRecord
+		score  int
+		typ    model.IssueType
+	}{
+		{"no record", absent, enforced, 0, model.IssueTypeBimiMissing},
+		{"declination", declination, enforced, 50, model.IssueTypeBimiDeclined},
+		{"uncertified logo", logo, enforced, 50, model.IssueTypeBimiVmcMissing},
+		{"DMARC not enforced", logo, monitoring, 0, model.IssueTypeBimiDmarcNotEnforced},
+		{"certificate not validating", failing("vmc"), enforced, 50, model.IssueTypeBimiUnverified},
+		{"logo not validating", failing("logo_svg_tiny_ps"), enforced, 0, model.IssueTypeBimiUnverified},
+		{"DMARC short of enforcement", failing("dmarc_enforcement"), enforced, 0, model.IssueTypeBimiDmarcNotEnforced},
+	} {
+		results := &model.AuthenticationResults{Spf: verdict(model.AuthResultResultPass)}
+		dns := &model.DNSResults{FromDomain: "example.com", DmarcRecord: tt.dmarc, BimiRecord: tt.record}
+		if score := a.calculateBIMIScore(results, dns); score != tt.score {
+			t.Errorf("%s: score = %d, want %d", tt.name, score, tt.score)
+		}
+		a.ReportIssues(results, dns, model.ReportSourceUploaded)
+		found, penalty := false, 0
+		if results.Issues.Bimi != nil {
+			for _, issue := range *results.Issues.Bimi {
+				found = found || issue.Type == tt.typ
+				penalty += utils.Deref(issue.Penalty)
+			}
+		}
+		if !found || penalty != 10-tt.score/10 {
+			t.Errorf("%s: issues = %v, want a %s, costing %d in all", tt.name, results.Issues.Bimi, tt.typ, 10-tt.score/10)
+		}
+	}
+}

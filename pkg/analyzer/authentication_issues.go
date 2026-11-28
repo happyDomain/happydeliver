@@ -311,16 +311,13 @@ func dmarcVerdictIssues(results *model.AuthenticationResults, dns *model.DNSResu
 // a valid certificate; otherwise before DMARC is enforced, that is the step;
 // after it, what the record calls for, or the record to publish.
 func bimiVerdictIssues(results *model.AuthenticationResults, dns *model.DNSResults) []model.Issue {
-	result := model.AuthResultResultNone
-	if results.Bimi != nil {
-		result = results.Bimi.Result
-	}
+	result, reported := bimiResult(results, dns)
 	record := dns.BimiRecord
 	location := bimiLocation(record, dns.FromDomain)
 
 	switch {
 	case result == model.AuthResultResultPass && bimiUncertified(results, dns):
-		if results.Bimi.Authority != nil || (record != nil && record.Vmc != nil) {
+		if (reported && results.Bimi.Authority != nil) || (record != nil && record.Vmc != nil) {
 			return []model.Issue{newIssue(model.IssueTypeBimiUnverified, model.IssueSeverityLow, location,
 				"The mark certificate published for your logo does not validate, and only a valid one earns all the points BIMI counts for in the authentication score.",
 				"Check the mark certificate published at the a= URL in the BIMI details.")}

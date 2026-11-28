@@ -65,23 +65,62 @@ func bimiUncertified(results *model.AuthenticationResults, dns *model.DNSResults
 	return vmc == nil || !vmc.Valid
 }
 
-// calculateBIMIScore only grants all the points to a logo a mark certificate
-// vouches for: a receiver also reports pass for a self-asserted logo, which
-// earns what declining does. dns is what the records of the sender say.
-func (a *AuthenticationAnalyzer) calculateBIMIScore(results *model.AuthenticationResults, dns *model.DNSResults) (score int) {
+// bimiResult is the BIMI verdict the receiver reported or, when it reported
+// none, the one the records of the sender call for: a receiver checks BIMI
+// only once DMARC is enforced, then finds a logo, a declination, or nothing
+// it can use. reported tells which.
+func bimiResult(results *model.AuthenticationResults, dns *model.DNSResults) (result model.AuthResultResult, reported bool) {
 	if results.Bimi != nil {
-		switch results.Bimi.Result {
-		case model.AuthResultResultPass:
-			if bimiUncertified(results, dns) {
-				return 50
+		return results.Bimi.Result, true
+	}
+	if dns == nil || !bimiRecordUsable(dns.BimiRecord) || !dmarcEnforced(dns.DmarcRecord) {
+		return model.AuthResultResultNone, false
+	}
+	if utils.Deref(dns.BimiRecord.LogoUrl) == "" && utils.Deref(dns.BimiRecord.VmcUrl) == "" {
+		return model.AuthResultResultDeclined, false
+	}
+	return model.AuthResultResultPass, false
+}
+
+// bimiRecordUsable tells whether a receiver would act on the record: it
+// parses, the DMARC policy lets BIMI be processed, and the logo passes its
+// checks. The record is then usable whatever its mark certificate: one that
+// does not validate leaves the logo self-asserted, as bimiUncertified tells,
+// though the analysis no longer calls the record valid.
+func bimiRecordUsable(record *model.BIMIRecord) bool {
+	if record == nil || record.Record == nil {
+		return false
+	}
+	if record.Valid {
+		return true
+	}
+	if record.RecordValid == nil || !*record.RecordValid {
+		return false
+	}
+	if record.Checks != nil {
+		for _, check := range *record.Checks {
+			if check.Status == model.BIMICheckStatusFail && check.Name != "vmc" {
+				return false
 			}
-			return 100
-		case model.AuthResultResultDeclined:
-			return 50
-		default: // fail
-			return 0
 		}
 	}
+	return true
+}
 
-	return 0
+// calculateBIMIScore only grants all the points to a logo a mark certificate
+// vouches for: a receiver also reports pass for a self-asserted logo, which
+// earns what declining does. dns is what the records of the sender say, which
+// stand for the verdict when the receiver reported none.
+func (a *AuthenticationAnalyzer) calculateBIMIScore(results *model.AuthenticationResults, dns *model.DNSResults) (score int) {
+	switch result, _ := bimiResult(results, dns); result {
+	case model.AuthResultResultPass:
+		if bimiUncertified(results, dns) {
+			return 50
+		}
+		return 100
+	case model.AuthResultResultDeclined:
+		return 50
+	default: // fail, none
+		return 0
+	}
 }
