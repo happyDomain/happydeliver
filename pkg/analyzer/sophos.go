@@ -24,6 +24,8 @@ package analyzer
 import (
 	"strconv"
 	"strings"
+
+	"git.happydns.org/happyDeliver/internal/utils"
 )
 
 // ScannerSophosFirewall is Sophos Firewall (SFOS) and its predecessor UTM,
@@ -272,4 +274,194 @@ func parseSophosHits(value string) []sophosHit {
 	}
 
 	return hits
+}
+
+// ScannerSophosEmail is Sophos Email, the email security of Sophos Central,
+// filtering what its customers send and receive with the same engine as Sophos
+// Firewall.
+const ScannerSophosEmail SpamScanner = "sophosemail"
+
+func init() {
+	registerUpstreamSpamVerdictFilter(upstreamSpamVerdictFilter{
+		profile: spamScannerProfile{
+			scanner: ScannerSophosEmail,
+			ownHeaders: []string{
+				"X-Sophos-Email",
+				"X-Lased-Spamprobability",
+				"X-Lased-Spam",
+				"X-Lased-Hits",
+				"X-Lased-Impersonation",
+				"X-Sophos-Senderhistory",
+			},
+		},
+		name:    "Sophos Email",
+		analyze: analyzeSophosEmailVerdict,
+	})
+}
+
+// The classes of X-LASED-Spam that judge the message as spam. Sophos does not
+// document the header's values, only NonSpam being seen in the wild; its
+// categories also hold Bulk, solicited mass mailing such as newsletters, and
+// policy matches like a disallowed country or language. Only Confirmed and
+// Suspected count against the message; NonSpam and Bulk clear it, whatever
+// the probability; any other class leaves the probability to decide.
+//
+// https://docs.sophos.com/central/customer/help/en-us/ManageYourProducts/LogsReports/Logs/EmailHistoryReport/EmailReportProcessed/EmailMessageCategories/index.html
+const (
+	sophosEmailConfirmed = "confirmed"
+	// Suspected spam, followed by its level, L1 to L5.
+	sophosEmailSuspected = "suspected"
+
+	sophosEmailNonSpam = "nonspam"
+	// Solicited mass mailing, as newsletters: not spam, Sophos says.
+	sophosEmailBulk = "bulk"
+)
+
+// sophosEmailCleanClass tells whether the class, lowercased, is one Sophos
+// Email gives a message it does not hold as spam.
+func sophosEmailCleanClass(class string) bool {
+	return class == sophosEmailNonSpam || class == sophosEmailBulk
+}
+
+// sophosEmailSuspectedClass tells whether the class, lowercased, is suspected spam.
+func sophosEmailSuspectedClass(class string) bool {
+	return strings.HasPrefix(class, sophosEmailSuspected)
+}
+
+// sophosEmailDetails is what Sophos Email stamped on the message, as the web
+// interface shows it.
+type sophosEmailDetails struct {
+	// IsSpam tells whether Sophos Email classified the message as spam, by
+	// its class or, failing one, its probability. The verdict carries it.
+	IsSpam bool `json:"-"`
+
+	// Region is the Sophos Central region that filtered the message.
+	Region *string `json:"region,omitempty"`
+
+	// Engine and Data are the versions of the anti-spam engine and of its
+	// rules (X-Sophos-Email).
+	Engine *string `json:"engine,omitempty"`
+	Data   *string `json:"data,omitempty"`
+
+	// Probability is the likelihood of the message being spam, in percent;
+	// X-LASED-SpamProbability gives it between 0 and 1.
+	Probability *float64 `json:"probability,omitempty"`
+
+	// Spam is the class Sophos Email put the message in (X-LASED-Spam), as
+	// written: NonSpam, Confirmed...
+	Spam *string `json:"spam,omitempty"`
+
+	// Impersonation tells whether Sophos Email found the message to
+	// impersonate someone (X-LASED-Impersonation). It is shown, not graded.
+	Impersonation *bool `json:"impersonation,omitempty"`
+
+	// Hits are the rules the message triggered, in the order reported.
+	Hits []sophosHit `json:"hits,omitempty"`
+
+	// SenderHistory is the raw X-Sophos-SenderHistory header: what Sophos
+	// knows of the sender, in fields it does not document.
+	SenderHistory *string `json:"sender_history,omitempty"`
+}
+
+// analyzeSophosEmailVerdict reads Sophos Email's verdict for the registry.
+func analyzeSophosEmailVerdict(headers ScannerHeaders) *UpstreamSpamVerdict {
+	details := AnalyzeSophosEmail(headers)
+	if details == nil {
+		return nil
+	}
+
+	score, grade := CalculateSophosEmailScore(details)
+
+	return &UpstreamSpamVerdict{
+		IsSpam:  details.IsSpam,
+		Verdict: sophosEmailOutcome(details),
+		Score:   score,
+		Grade:   grade,
+		Details: details,
+	}
+}
+
+// AnalyzeSophosEmail reads the verdict Sophos Email stamped on the message from
+// the headers SpamScannerHeaders attributed to it. It returns nil when they
+// carry none: neither a class nor a probability.
+func AnalyzeSophosEmail(headers ScannerHeaders) *sophosEmailDetails {
+	result := &sophosEmailDetails{}
+
+	if p, err := strconv.ParseFloat(strings.TrimSpace(headers["X-Lased-Spamprobability"]), 64); err == nil && p >= 0 && p <= 1 {
+		p *= 100
+		result.Probability = &p
+	}
+	if spam := strings.TrimSpace(headers["X-Lased-Spam"]); spam != "" {
+		result.Spam = &spam
+	}
+
+	if result.Probability == nil && result.Spam == nil {
+		return nil
+	}
+
+	if impersonation, err := strconv.ParseBool(strings.TrimSpace(headers["X-Lased-Impersonation"])); err == nil {
+		result.Impersonation = &impersonation
+	}
+	if history := strings.TrimSpace(headers["X-Sophos-Senderhistory"]); history != "" {
+		result.SenderHistory = &history
+	}
+
+	result.Engine, result.Data, result.Region = parseSophosVersion(headers["X-Sophos-Email"])
+	result.Hits = parseSophosHits(headers["X-Lased-Hits"])
+
+	_, grade := CalculateSophosEmailScore(result)
+	result.IsSpam = grade != ""
+
+	return result
+}
+
+// sophosEmailOutcome names what Sophos Email made of the message.
+func sophosEmailOutcome(details *sophosEmailDetails) string {
+	class := strings.ToLower(utils.Deref(details.Spam))
+
+	switch {
+	case class == sophosEmailConfirmed:
+		return "Confirmed spam"
+	case class == sophosEmailNonSpam:
+		return "Not spam"
+	case sophosEmailSuspectedClass(class), sophosEmailCleanClass(class):
+		return utils.Deref(details.Spam)
+	case details.Probability != nil:
+		return sophosOutcome(*details.Probability)
+	case class != "":
+		return utils.Deref(details.Spam)
+	default:
+		return "Not spam"
+	}
+}
+
+// CalculateSophosEmailScore returns the spam grade Sophos Email's verdict holds
+// the message to, or an empty grade when it does not count against it. Only a
+// verdict against the message counts, as for sophosGrade.
+//
+// The class is Sophos's verdict, under the customer's own policy: it is taken
+// over the probability, whose thresholds Sophos Email does not publish and
+// lets each customer move. The probability is read against Sophos Firewall's
+// thresholds only when the class is missing, or is one this code does not
+// know. Impersonation does not count: it is checked against the receiving
+// organisation's VIPs, and Sophos itself merely bannered such a message.
+func CalculateSophosEmailScore(result *sophosEmailDetails) (int, string) {
+	if result == nil {
+		return 100, ""
+	}
+
+	class := strings.ToLower(utils.Deref(result.Spam))
+
+	switch {
+	case class == sophosEmailConfirmed:
+		return spamBandF.top()
+	case sophosEmailSuspectedClass(class):
+		return spamBandE.top()
+	case sophosEmailCleanClass(class):
+		return 100, ""
+	case result.Probability != nil:
+		return sophosGrade(*result.Probability)
+	default:
+		return 100, ""
+	}
 }

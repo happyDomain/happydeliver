@@ -229,3 +229,161 @@ func TestParseSophosHits(t *testing.T) {
 		t.Errorf("got %v, want nil", hits)
 	}
 }
+
+// sophosEmailMessage is a message as Sophos Email hands it over.
+const sophosEmailMessage = "From: alice@example.com\r\n" +
+	"To: bob@example.net\r\n" +
+	"Subject: Hello\r\n" +
+	"X-Sophos-Email: [eu-central-1] Antispam-Engine: 5.0.0,\r\n" +
+	" AntispamData: 2023.1.4.224518\r\n" +
+	"X-Sophos-SenderHistory: ip=192.0.2.17, fs=498690, fso=498690, mc=3672, sc=0\r\n" +
+	"X-LASED-SpamProbability: 0.151100\r\n" +
+	"X-LASED-Hits: BLOGSPOT_URI 0.050000, BODYTEXTH_SIZE_10000_LESS 0.000000\r\n" +
+	"X-LASED-Impersonation: False\r\n" +
+	"X-LASED-Spam: NonSpam\r\n" +
+	"\r\n" +
+	"Hello Bob\r\n"
+
+func TestSpamScannerHeadersSophosEmail(t *testing.T) {
+	email, err := mailmsg.Parse([]byte(sophosEmailMessage))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	set := spamScannerHeaders(email)
+	if len(set.For(ScannerSophosFirewall)) != 0 {
+		t.Errorf("Sophos Firewall credited with %v", set.For(ScannerSophosFirewall))
+	}
+
+	details := AnalyzeSophosEmail(set.For(ScannerSophosEmail))
+	if details == nil {
+		t.Fatal("got nil, want details")
+	}
+	if p := utils.Deref(details.Probability); p < 15.10 || p > 15.12 {
+		t.Errorf("Probability = %v, want 15.11", p)
+	}
+	if utils.Deref(details.Spam) != "NonSpam" || details.Impersonation == nil || *details.Impersonation {
+		t.Errorf("Spam = %v, Impersonation = %v", utils.Deref(details.Spam), details.Impersonation)
+	}
+	if utils.Deref(details.Region) != "eu-central-1" || utils.Deref(details.Engine) != "5.0.0" || utils.Deref(details.Data) != "2023.1.4.224518" {
+		t.Errorf("Region = %v, Engine = %v, Data = %v", utils.Deref(details.Region), utils.Deref(details.Engine), utils.Deref(details.Data))
+	}
+	if !strings.HasPrefix(utils.Deref(details.SenderHistory), "ip=192.0.2.17,") {
+		t.Errorf("SenderHistory = %q", utils.Deref(details.SenderHistory))
+	}
+	if len(details.Hits) != 2 || details.Hits[0] != (sophosHit{"BLOGSPOT_URI", 0.05}) {
+		t.Errorf("Hits = %v", details.Hits)
+	}
+	if details.IsSpam {
+		t.Error("IsSpam = true, want false")
+	}
+}
+
+func TestAnalyzeSophosEmailVerdict(t *testing.T) {
+	tests := []struct {
+		name        string
+		headers     ScannerHeaders
+		wantNil     bool
+		wantVerdict string
+		wantSpam    bool
+		wantGrade   string
+	}{
+		{
+			name:    "no verdict",
+			headers: ScannerHeaders{"X-Sophos-Email": "[us-west-2] Antispam-Engine: 5.1.1", "X-Lased-Impersonation": "True"},
+			wantNil: true,
+		},
+		{
+			name:    "a probability out of range",
+			headers: ScannerHeaders{"X-Lased-Spamprobability": "9.5"},
+			wantNil: true,
+		},
+		{
+			name:        "clean",
+			headers:     ScannerHeaders{"X-Lased-Spamprobability": "0.095349", "X-Lased-Spam": "NonSpam"},
+			wantVerdict: "Not spam",
+		},
+		{
+			name:        "a probability alone",
+			headers:     ScannerHeaders{"X-Lased-Spamprobability": "0.6"},
+			wantVerdict: "Spam",
+			wantSpam:    true,
+			wantGrade:   "E",
+		},
+		{
+			name:        "a high probability the class clears",
+			headers:     ScannerHeaders{"X-Lased-Spamprobability": "0.95", "X-Lased-Spam": "NonSpam"},
+			wantVerdict: "Not spam",
+		},
+		{
+			name:        "confirmed spam",
+			headers:     ScannerHeaders{"X-Lased-Spamprobability": "0.2", "X-Lased-Spam": "Confirmed"},
+			wantVerdict: "Confirmed spam",
+			wantSpam:    true,
+			wantGrade:   "F",
+		},
+		{
+			name:        "suspected spam",
+			headers:     ScannerHeaders{"X-Lased-Spamprobability": "0.3", "X-Lased-Spam": "Suspected L3"},
+			wantVerdict: "Suspected L3",
+			wantSpam:    true,
+			wantGrade:   "E",
+		},
+		{
+			name:        "suspected spam of a high probability",
+			headers:     ScannerHeaders{"X-Lased-Spamprobability": "0.95", "X-Lased-Spam": "Suspected L1"},
+			wantVerdict: "Suspected L1",
+			wantSpam:    true,
+			wantGrade:   "E",
+		},
+		{
+			name:        "bulk",
+			headers:     ScannerHeaders{"X-Lased-Spamprobability": "0.3", "X-Lased-Spam": "Bulk"},
+			wantVerdict: "Bulk",
+		},
+		{
+			name:        "bulk of a spam probability",
+			headers:     ScannerHeaders{"X-Lased-Spamprobability": "0.6", "X-Lased-Spam": "Bulk"},
+			wantVerdict: "Bulk",
+		},
+		{
+			name:        "an unknown class alone",
+			headers:     ScannerHeaders{"X-Lased-Spam": "DisallowedCountry"},
+			wantVerdict: "DisallowedCountry",
+		},
+		{
+			name:        "an unknown class leaves the probability to decide",
+			headers:     ScannerHeaders{"X-Lased-Spamprobability": "0.95", "X-Lased-Spam": "Junk"},
+			wantVerdict: "Confirmed spam",
+			wantSpam:    true,
+			wantGrade:   "F",
+		},
+		{
+			name:        "impersonation is not graded",
+			headers:     ScannerHeaders{"X-Lased-Spamprobability": "0.1", "X-Lased-Spam": "NonSpam", "X-Lased-Impersonation": "True"},
+			wantVerdict: "Not spam",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			verdict := analyzeSophosEmailVerdict(tt.headers)
+			if tt.wantNil {
+				if verdict != nil {
+					t.Errorf("got %+v, want nil", verdict)
+				}
+				return
+			}
+			if verdict == nil {
+				t.Fatal("got nil, want a verdict")
+			}
+			if verdict.Verdict != tt.wantVerdict || verdict.IsSpam != tt.wantSpam || verdict.Grade != tt.wantGrade {
+				t.Errorf("got %q spam=%v grade=%q, want %q spam=%v grade=%q",
+					verdict.Verdict, verdict.IsSpam, verdict.Grade, tt.wantVerdict, tt.wantSpam, tt.wantGrade)
+			}
+			if _, ok := verdict.Details.(*sophosEmailDetails); !ok {
+				t.Errorf("Details = %T, want *sophosEmailDetails", verdict.Details)
+			}
+		})
+	}
+}
