@@ -240,6 +240,7 @@ const issueDocs: Partial<Record<string, DocLink[]>> = {
     ptr_multiple: [docs.reverseDns],
     fcrdns_mismatch: [docs.reverseDns, docs.googleSenders],
     helo_ptr_mismatch: [docs.ehlo],
+    helo_invalid: [docs.ehlo],
     auth_unavailable: [docs.authResults],
     auth_unevaluated: [docs.authResults],
     spf_fail: [docs.spf, docs.googleSenders],

@@ -85,6 +85,16 @@ func checkHeloPtrMatch(helo string, ptrRecords []string) bool {
 func (d *DNSAnalyzer) calculatePTRScore(results *model.DNSResults, senderIP string) (int, []model.Issue) {
 	c := checkScore{score: 100}
 
+	// A HELO that is no host name is flagged whatever the PTR says. The value
+	// may come from another receiver's odd Received format on an uploaded
+	// EML, hence the wording, which shows it rather than blaming the sender.
+	if results.HeloHostname != nil && !isReceivedHost(*results.HeloHostname) {
+		helo := *results.HeloHostname
+		c.deduct(15, newIssue(model.IssueTypeHeloInvalid, model.IssueSeverityLow, helo,
+			fmt.Sprintf("The name the server announced at HELO/EHLO, %q, is not a valid host name. Receivers may reject or penalise the message for it.", helo),
+			"Configure your mail server to announce its fully qualified host name, the one its PTR record names, with no port or other characters."))
+	}
+
 	if results.PtrRecords == nil || len(*results.PtrRecords) == 0 {
 		c.cap(0, newIssue(model.IssueTypePtrMissing, model.IssueSeverityHigh, senderIP,
 			fmt.Sprintf("%s has no PTR record pointing to a hostname that resolves back to it. Many receivers reject such mail outright.", senderIP),

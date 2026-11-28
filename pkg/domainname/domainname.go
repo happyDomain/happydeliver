@@ -48,6 +48,29 @@ var hostnameProfile = idna.New(
 	idna.ValidateLabels(true),
 )
 
+// mailHostProfile accepts U-labels (RFC 6531) and, with StrictDomainName
+// off, underscores. It must come after MapForLookup, which turns it on.
+var mailHostProfile = idna.New(
+	idna.MapForLookup(),
+	idna.StrictDomainName(false),
+	idna.VerifyDNSLength(true),
+)
+
+// IsMailHostname is IsHostname as MTAs write names: U-labels, underscores
+// and a trailing dot allowed.
+func IsMailHostname(name string) bool {
+	ascii, err := mailHostProfile.ToASCII(strings.TrimSuffix(name, "."))
+	if err != nil || ascii == "" {
+		return false
+	}
+	for _, c := range ascii {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
+
 // IsHostname reports whether name is a hostname in its ASCII form, such as
 // example.com, without a trailing dot, in any case. An internationalised name
 // has to be converted to its A-labels first, with ASCII.

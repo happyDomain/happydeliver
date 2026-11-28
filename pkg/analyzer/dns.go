@@ -140,8 +140,13 @@ func (d *DNSAnalyzer) populateInboundHopResults(results *model.DNSResults, inbou
 	}
 	results.SenderOrigin = d.checkSenderOrigin(senderIP)
 
-	// Record the announced HELO name and whether it matches the PTR record
-	if inboundHop.From != nil && *inboundHop.From != "" {
+	// Record the announced HELO name and whether it matches the PTR record.
+	// A name that is no host is recorded too, for calculatePTRScore to flag,
+	// but not compared: helo_invalid says more than a mismatch would.
+	if inboundHop.From == nil && inboundHop.FromInvalid != nil && *inboundHop.FromInvalid != "" {
+		helo := *inboundHop.FromInvalid
+		results.HeloHostname = &helo
+	} else if inboundHop.From != nil && *inboundHop.From != "" {
 		helo := *inboundHop.From
 		results.HeloHostname = &helo
 		if len(ptrRecords) > 0 {
@@ -443,7 +448,7 @@ func (d *DNSAnalyzer) CalculateDNSScore(results *model.DNSResults, senderIP stri
 		ptr := weighIssues(ptrIssues, 20, totalWeight)
 		results.Issues.Ptr = issueList(issuesOfType(*ptr, model.IssueTypePtrMissing, model.IssueTypePtrMultiple))
 		results.Issues.Fcrdns = issueList(issuesOfType(*ptr, model.IssueTypeFcrdnsMismatch))
-		results.Issues.HeloPtr = issueList(issuesOfType(*ptr, model.IssueTypeHeloPtrMismatch))
+		results.Issues.HeloPtr = issueList(issuesOfType(*ptr, model.IssueTypeHeloInvalid, model.IssueTypeHeloPtrMismatch))
 	}
 	d.addSectionIssues(results, mxRP, 20, totalWeight)
 	results.Issues.Bimi = optionalIssueList(bimiIssues(results.BimiRecord, results.DmarcRecord, results.FromDomain))

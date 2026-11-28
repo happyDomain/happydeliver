@@ -95,6 +95,7 @@ const issueLabels: Record<Issue["type"], string> = {
     ptr_multiple: "Sending IP has several PTR records",
     fcrdns_mismatch: "Reverse DNS is not forward-confirmed",
     helo_ptr_mismatch: "HELO hostname differs from reverse DNS",
+    helo_invalid: "HELO name is not a valid host name",
     domain_disposable: "Domain hands out disposable addresses",
     domain_free_provider: "Domain is a free mailbox provider",
     domain_lapsing: "Domain is being deleted",

@@ -811,6 +811,43 @@ func (h *HeaderAnalyzer) parseReceivedChain(email *mailmsg.Message) []model.Rece
 	return chain
 }
 
+// isReceivedHost tells whether a Received from/by value is a host name, an
+// address literal or a bare IP (Gmail omits the brackets).
+func isReceivedHost(s string) bool {
+	if len(s) > 2 && s[0] == '[' && s[len(s)-1] == ']' && !strings.ContainsAny(s[1:len(s)-1], "[]") {
+		return true
+	}
+	return net.ParseIP(s) != nil || domainname.IsMailHostname(s)
+}
+
+// stripReceivedComments replaces each parenthesized comment of a Received
+// header value, nested ones included, with a space. A backslash in a comment
+// quotes the next character, as RFC 5322 allows: an escaped parenthesis
+// neither opens nor closes one.
+func stripReceivedComments(s string) string {
+	var b strings.Builder
+	depth := 0
+	quoted := false
+	for _, r := range s {
+		switch {
+		case quoted:
+			quoted = false
+		case depth > 0 && r == '\\':
+			quoted = true
+		case r == '(':
+			if depth == 0 {
+				b.WriteByte(' ')
+			}
+			depth++
+		case r == ')' && depth > 0:
+			depth--
+		case depth == 0:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // parseReceivedHeader parses a single Received header value
 func (h *HeaderAnalyzer) parseReceivedHeader(receivedValue string) *model.ReceivedHop {
 	hop := &model.ReceivedHop{}
@@ -825,33 +862,44 @@ func (h *HeaderAnalyzer) parseReceivedHeader(receivedValue string) *model.Receiv
 	// Extract "from" field - only if not in "by-first" format
 	// Avoid matching "from" inside parentheses after "by"
 	if !isByFirst {
-		fromRegex := regexp.MustCompile(`(?i)^from\s+([^\s(]+)`)
+		fromRegex := regexp.MustCompile(`(?i)^from\s+([^\s(;]+)`)
 		if matches := fromRegex.FindStringSubmatch(normalized); len(matches) > 1 {
 			from := matches[1]
-			hop.From = &from
+			if isReceivedHost(from) {
+				hop.From = &from
+			} else {
+				// Kept for the HELO check: a sender announcing such a
+				// name is what receivers penalise.
+				hop.FromInvalid = &from
+			}
 		}
 	}
 
+	// The by, with and id fields are read with comments skipped: qmail
+	// writes "(qmail 4466 invoked by uid 1004)", whose "by" introduces no
+	// host, and an authentication note such as "(authenticated by alice
+	// with PLAIN)" names no transport.
+	uncommented := stripReceivedComments(normalized)
+
 	// Extract "by" field
-	byRegex := regexp.MustCompile(`(?i)by\s+([^\s(]+)`)
-	if matches := byRegex.FindStringSubmatch(normalized); len(matches) > 1 {
+	byRegex := regexp.MustCompile(`(?i)\bby\s+([^\s(;]+)`)
+	if matches := byRegex.FindStringSubmatch(uncommented); len(matches) > 1 && isReceivedHost(matches[1]) {
 		by := matches[1]
 		hop.By = &by
 	}
 
 	// Extract "with" field (protocol) - must come after "by" and before "id" or "for"
 	// This ensures we get the mail transfer protocol, not other "with" occurrences
-	// Avoid matching "with" inside parentheses (like in TLS details)
 	withRegex := regexp.MustCompile(`(?i)by\s+[^\s(]+[^;]*?\s+with\s+([A-Z0-9]+)(?:\s|;)`)
-	if matches := withRegex.FindStringSubmatch(normalized); len(matches) > 1 {
+	if matches := withRegex.FindStringSubmatch(uncommented); len(matches) > 1 {
 		with := matches[1]
 		hop.With = &with
 	}
 
-	// Extract "id" field - should come after "with" or "by", not inside parentheses
+	// Extract "id" field - should come after "with" or "by"
 	// Match pattern: "id <value>" where value doesn't contain parentheses or semicolons
 	idRegex := regexp.MustCompile(`(?i)\s+id\s+([^\s;()]+)`)
-	if matches := idRegex.FindStringSubmatch(normalized); len(matches) > 1 {
+	if matches := idRegex.FindStringSubmatch(uncommented); len(matches) > 1 {
 		id := matches[1]
 		hop.Id = &id
 	}

@@ -730,6 +730,106 @@ func TestParseReceivedHeader(t *testing.T) {
 			expectIp:      nil,
 			expectHasTs:   true,
 		},
+		{
+			name:          "Hosting relay with no host after by",
+			receivedValue: "from relay.example.net ([192.0.2.96]) by : HOSTING RELAY : with ESMTPS id WyxsxqB8fK6bnWyxsxR6bL; Fri, 27 Nov 2026 16:38:24 +0000",
+			expectFrom:    utils.PtrTo("relay.example.net"),
+			expectBy:      nil,
+			expectWith:    utils.PtrTo("ESMTPS"),
+			expectId:      utils.PtrTo("WyxsxqB8fK6bnWyxsxR6bL"),
+			expectIp:      utils.PtrTo("192.0.2.96"),
+			expectHasTs:   true,
+		},
+		{
+			name:          "Gmail internal hop with a bare IPv6 after by",
+			receivedValue: "by 2001:db8:6838:6a8d:b0:7e:4f6a:8e5a with SMTP id o13csp2153587nkh; Fri, 27 Nov 2026 10:12:34 -0800 (PST)",
+			expectFrom:    nil,
+			expectBy:      utils.PtrTo("2001:db8:6838:6a8d:b0:7e:4f6a:8e5a"),
+			expectWith:    utils.PtrTo("SMTP"),
+			expectId:      utils.PtrTo("o13csp2153587nkh"),
+			expectIp:      nil,
+			expectHasTs:   true,
+		},
+		{
+			name:          "SMTPUTF8 hosts written in U-labels",
+			receivedValue: "from mail.exämple.de (mail.xn--exmple-cua.de [192.0.2.1]) by mx.bücher.example with UTF8SMTPS id U1; Mon, 01 Jan 2024 12:00:00 +0000",
+			expectFrom:    utils.PtrTo("mail.exämple.de"),
+			expectBy:      utils.PtrTo("mx.bücher.example"),
+			expectWith:    utils.PtrTo("UTF8SMTPS"),
+			expectId:      utils.PtrTo("U1"),
+			expectIp:      utils.PtrTo("192.0.2.1"),
+			expectHasTs:   true,
+		},
+		{
+			name:          "By host directly followed by the date",
+			receivedValue: "from a.example (a.example [192.0.2.1]) by b.example; Mon, 01 Jan 2024 12:00:00 +0000",
+			expectFrom:    utils.PtrTo("a.example"),
+			expectBy:      utils.PtrTo("b.example"),
+			expectWith:    nil,
+			expectId:      nil,
+			expectIp:      utils.PtrTo("192.0.2.1"),
+			expectHasTs:   true,
+		},
+		{
+			name:          "By in a comment is skipped",
+			receivedValue: "from relay.example.net (sent by : agent :) by mx.example.com with ESMTP id X1; Mon, 01 Jan 2024 12:00:00 +0000",
+			expectFrom:    utils.PtrTo("relay.example.net"),
+			expectBy:      utils.PtrTo("mx.example.com"),
+			expectWith:    utils.PtrTo("ESMTP"),
+			expectId:      utils.PtrTo("X1"),
+			expectIp:      nil,
+			expectHasTs:   true,
+		},
+		{
+			name:          "Submission relay with a placeholder after by",
+			receivedValue: "from smtpclient.apple ([192.0.2.1]) by :SMTPAUTH: with ESMTPSA id AbC123; Fri, 31 Oct 2025 14:30:49 -0700",
+			expectFrom:    utils.PtrTo("smtpclient.apple"),
+			expectBy:      nil,
+			expectWith:    utils.PtrTo("ESMTPSA"),
+			expectId:      utils.PtrTo("AbC123"),
+			expectIp:      utils.PtrTo("192.0.2.1"),
+			expectHasTs:   true,
+		},
+		{
+			name:          "qmail local injection by a uid",
+			receivedValue: "(qmail 4466 invoked by uid 1004); Tue, 1 Jul 2003 23:59:19 -0000",
+			expectFrom:    nil,
+			expectBy:      nil,
+			expectWith:    nil,
+			expectId:      nil,
+			expectIp:      nil,
+			expectHasTs:   true,
+		},
+		{
+			name:          "qmail delivery through an alias",
+			receivedValue: "(qmail 4461 invoked by alias); Tue, 1 Jul 2003 23:59:18 -0000",
+			expectFrom:    nil,
+			expectBy:      nil,
+			expectWith:    nil,
+			expectId:      nil,
+			expectIp:      nil,
+			expectHasTs:   true,
+		},
+		{
+			name:          "with and id inside a comment",
+			receivedValue: "from a.example (authenticated by alice with PLAIN mechanism id 42) by mx.example.com with LMTP id XYZ789; Mon, 01 Jan 2024 12:00:00 +0000",
+			expectFrom:    utils.PtrTo("a.example"),
+			expectBy:      utils.PtrTo("mx.example.com"),
+			expectWith:    utils.PtrTo("LMTP"),
+			expectId:      utils.PtrTo("XYZ789"),
+			expectIp:      nil,
+			expectHasTs:   true,
+		},
+		{
+			name:          "qmail injection from the network",
+			receivedValue: "(qmail 19622 invoked from network); 13 Sep 2005 17:52:36 +0700",
+			expectFrom:    nil,
+			expectBy:      nil,
+			expectWith:    nil,
+			expectId:      nil,
+			expectIp:      nil,
+			expectHasTs:   true,
+		},
 	}
 
 	analyzer := NewHeaderAnalyzer()
@@ -774,6 +874,57 @@ func TestParseReceivedHeader(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A HELO that names no host is left out of From but kept in FromInvalid, for
+// the HELO check to flag.
+func TestParseReceivedHeaderInvalidHelo(t *testing.T) {
+	h := NewHeaderAnalyzer()
+	tests := []struct {
+		value       string
+		wantFrom    *string
+		wantInvalid *string
+	}{
+		{
+			value:       "from mail.example.com:25 (mail.example.com [192.0.2.1]) by mx.example.net with ESMTP; Mon, 01 Jan 2024 12:00:00 +0000",
+			wantInvalid: utils.PtrTo("mail.example.com:25"),
+		},
+		{
+			value:       "from <mail.example.com> (unknown [192.0.2.1]) by mx.example.net with ESMTP; Mon, 01 Jan 2024 12:00:00 +0000",
+			wantInvalid: utils.PtrTo("<mail.example.com>"),
+		},
+		{
+			value:    "from mail.example.com (mail.example.com [192.0.2.1]) by mx.example.net with ESMTP; Mon, 01 Jan 2024 12:00:00 +0000",
+			wantFrom: utils.PtrTo("mail.example.com"),
+		},
+		{
+			value: "by mx.example.net (Postfix, from userid 1000) id 1A2B3C; Mon, 01 Jan 2024 12:00:00 +0000",
+		},
+	}
+	for _, tt := range tests {
+		hop := h.parseReceivedHeader(tt.value)
+		if !equalStrPtr(hop.From, tt.wantFrom) {
+			t.Errorf("parseReceivedHeader(%q).From = %v, want %v", tt.value, ptrToStr(hop.From), ptrToStr(tt.wantFrom))
+		}
+		if !equalStrPtr(hop.FromInvalid, tt.wantInvalid) {
+			t.Errorf("parseReceivedHeader(%q).FromInvalid = %v, want %v", tt.value, ptrToStr(hop.FromInvalid), ptrToStr(tt.wantInvalid))
+		}
+	}
+}
+
+// A parenthesis a comment escapes neither opens nor closes it, so the by
+// host after the comment is still found.
+func TestParseReceivedHeaderEscapedParenthesis(t *testing.T) {
+	h := NewHeaderAnalyzer()
+	for _, value := range []string{
+		`from a.example (user \(x [192.0.2.1]) by mx.example.com with ESMTP; Mon, 01 Jan 2024 12:00:00 +0000`,
+		`from a.example (user \) x [192.0.2.1]) by mx.example.com with ESMTP; Mon, 01 Jan 2024 12:00:00 +0000`,
+	} {
+		hop := h.parseReceivedHeader(value)
+		if hop.By == nil || *hop.By != "mx.example.com" {
+			t.Errorf("parseReceivedHeader(%q).By = %v, want mx.example.com", value, hop.By)
+		}
 	}
 }
 

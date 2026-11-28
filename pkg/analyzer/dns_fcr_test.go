@@ -102,3 +102,47 @@ func TestCalculatePTRScoreHeloMismatch(t *testing.T) {
 		})
 	}
 }
+
+// A HELO that is no host name costs the same as a mismatch, and is flagged
+// even when the address has no PTR record.
+func TestCalculatePTRScoreHeloInvalid(t *testing.T) {
+	d := NewDNSAnalyzer(0, nil)
+	senderIP := "192.0.2.1"
+	ptr := []string{"mail.example.com"}
+	forward := []string{senderIP}
+	helo := "mail.example.com:25"
+
+	hasIssue := func(issues []model.Issue) bool {
+		for _, issue := range issues {
+			if issue.Type == model.IssueTypeHeloInvalid {
+				return true
+			}
+		}
+		return false
+	}
+
+	score, issues := d.calculatePTRScore(&model.DNSResults{
+		PtrRecords:        &ptr,
+		PtrForwardRecords: &forward,
+		HeloHostname:      &helo,
+	}, senderIP)
+	if score != 85 {
+		t.Errorf("calculatePTRScore() = %d, want 85", score)
+	}
+	if !hasIssue(issues) {
+		t.Errorf("calculatePTRScore() issues = %+v, want a helo_invalid one", issues)
+	}
+
+	if _, issues := d.calculatePTRScore(&model.DNSResults{HeloHostname: &helo}, senderIP); !hasIssue(issues) {
+		t.Errorf("calculatePTRScore() without PTR issues = %+v, want a helo_invalid one", issues)
+	}
+
+	valid := "mail.example.com"
+	if _, issues := d.calculatePTRScore(&model.DNSResults{
+		PtrRecords:        &ptr,
+		PtrForwardRecords: &forward,
+		HeloHostname:      &valid,
+	}, senderIP); hasIssue(issues) {
+		t.Errorf("calculatePTRScore() with a valid HELO issues = %+v, want no helo_invalid", issues)
+	}
+}

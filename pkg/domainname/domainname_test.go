@@ -192,3 +192,33 @@ func TestIsHostname(t *testing.T) {
 		}
 	}
 }
+
+func TestIsMailHostname(t *testing.T) {
+	for name, want := range map[string]bool{
+		"example.com":                    true,
+		"Mail.Example.COM":               true,
+		"example.com.":                   true,
+		"mx_1.example.com":               true,
+		"xn--exmple-cua.de":              true,
+		"mail.exämple.de":                true,
+		"MAIL.EXÄMPLE.DE":                true,
+		"localhost":                      true,
+		"":                               false,
+		".":                              false,
+		"-example.com":                   false,
+		"a..b":                           false,
+		"xn--zz.de":                      false,
+		": HOSTING RELAY :":              false,
+		":SMTPAUTH:":                     false,
+		"mail.example.com:25":            false,
+		"exa mple.com":                   false,
+		"<script>":                       false,
+		"*.example.com":                  false,
+		"user@example.com":               false,
+		strings.Repeat("a", 64) + ".com": false,
+	} {
+		if got := IsMailHostname(name); got != want {
+			t.Errorf("IsMailHostname(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

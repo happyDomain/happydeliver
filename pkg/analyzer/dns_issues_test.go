@@ -620,3 +620,24 @@ func TestHeloSPFLacking(t *testing.T) {
 		}
 	}
 }
+
+// helo_invalid is scored by the PTR check: it must be listed with the HELO
+// issues, or the points it costs are charged to no issue at all.
+func TestHeloInvalidIssueIsListed(t *testing.T) {
+	analyzer := newMockAnalyzer(nil, nil)
+	results := &model.DNSResults{
+		FromDomain:   "example.com",
+		SenderIp:     utils.PtrTo("192.0.2.1"),
+		PtrRecords:   &[]string{"mail.example.com"},
+		HeloHostname: utils.PtrTo("mail.example.com:25"),
+	}
+
+	analyzer.CalculateDNSScore(results, "192.0.2.1")
+
+	if results.Issues.HeloPtr == nil || len(*results.Issues.HeloPtr) != 1 || (*results.Issues.HeloPtr)[0].Type != model.IssueTypeHeloInvalid {
+		t.Fatalf("helo_ptr issues = %v, want helo_invalid alone", results.Issues.HeloPtr)
+	}
+	if p := *(*results.Issues.HeloPtr)[0].Penalty; p != 3 {
+		t.Errorf("helo_invalid costs %d section points, want 3", p)
+	}
+}

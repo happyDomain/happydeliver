@@ -482,6 +482,7 @@ components:
             - ptr_multiple
             - fcrdns_mismatch
             - helo_ptr_mismatch
+            - helo_invalid
             - domain_disposable
             - domain_free_provider
             - domain_lapsing
@@ -939,6 +940,14 @@ components:
           type: string
           description: Sending server hostname
           example: "mail.example.com"
+        from_invalid:
+          type: string
+          description: >-
+            What this Received header gives after "from" when it names no host,
+            such as a HELO the sending server announced with a port or a stray
+            character. Kept apart from "from", which is then absent, so the
+            path does not show it as a host.
+          example: "mail.example.com:25"
         by:
           type: string
           description: Receiving server hostname
