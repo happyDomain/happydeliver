@@ -301,7 +301,7 @@ func (h *HeaderAnalyzer) GenerateHeaderAnalysis(email *mailmsg.Message, authResu
 	// Check recommended headers
 	recommendedHeaders := []string{}
 	if h.isNoReplyAddress(headers["from"]) {
-		recommendedHeaders = append(recommendedHeaders, "reply-to")
+		recommendedHeaders = append(recommendedHeaders, "Reply-To")
 	}
 	for _, headerName := range recommendedHeaders {
 		addCheck(headerName, "recommended")

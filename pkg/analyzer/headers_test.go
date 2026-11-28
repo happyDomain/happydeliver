@@ -1723,3 +1723,25 @@ func TestReceivedClientIPs(t *testing.T) {
 		})
 	}
 }
+
+// The Reply-To a no-reply From calls for is checked as an address.
+func TestGenerateHeaderAnalysisValidatesReplyTo(t *testing.T) {
+	email := &mailmsg.Message{Header: createHeaderWithFields(map[string]string{
+		"From": "noreply@example.com", "To": "rcpt@example.com", "Subject": "Hi",
+		"Date": "Mon, 01 Jan 2024 12:00:00 +0000", "Message-ID": "<1@example.com>",
+		"Reply-To": "not an address",
+	})}
+	analysis := NewHeaderAnalyzer().GenerateHeaderAnalysis(email, nil)
+	if check := (*analysis.Headers)["reply-to"]; check.Valid == nil || *check.Valid {
+		t.Errorf("reply-to valid = %v, want false", check.Valid)
+	}
+	found := false
+	for _, issue := range *analysis.Issues.Headers {
+		if issue.Type == model.IssueTypeInvalidAddress && issue.Location != nil && *issue.Location == "Reply-To" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("no invalid_address issue located at Reply-To")
+	}
+}
