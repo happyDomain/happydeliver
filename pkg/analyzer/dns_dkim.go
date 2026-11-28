@@ -229,8 +229,9 @@ func (d *DNSAnalyzer) calculateDKIMScore(results *model.DNSResults) (int, []mode
 		}
 	}
 
-	// A key that cannot be used fails its signature. Only when no other key
-	// works does it cost points: the first one is charged for all of them.
+	// A key that cannot be used fails its signature: each one costs a quarter
+	// of the points while another key works, and no more than what is left
+	// once none does.
 	for _, dkim := range *results.DkimRecords {
 		if dkim.Valid {
 			continue
@@ -245,7 +246,7 @@ func (d *DNSAnalyzer) calculateDKIMScore(results *model.DNSResults) (int, []mode
 			"Publish the public key your mail server or provider gives you, exactly as given, at that name.")
 		if hasValid {
 			issue.Severity = model.IssueSeverityMedium
-			c.note(issue)
+			c.deduct(25, issue)
 		} else {
 			c.cap(25, issue)
 		}
