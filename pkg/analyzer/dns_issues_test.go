@@ -353,8 +353,8 @@ func TestMXIssuesOfANullMXBesideARealOne(t *testing.T) {
 
 	records, _ := analyzer.checkMXRecords("example.com")
 	score, from, _ := analyzer.calculateMXScore(&model.DNSResults{FromDomain: "example.com", FromMxRecords: records})
-	if score != 100 || len(from) != 1 || from[0].Type != model.IssueTypeMxInvalid {
-		t.Errorf("score = %d, From issues = %v, want a free mx_invalid: it is no null MX", score, from)
+	if score != 75 || len(from) != 1 || from[0].Type != model.IssueTypeMxInvalid || *from[0].Penalty != 25 {
+		t.Errorf("score = %d, From issues = %v, want an mx_invalid costing 25: it is no null MX", score, from)
 	}
 }
 
@@ -501,11 +501,11 @@ func TestMXIssuesOfAnotherReturnPath(t *testing.T) {
 
 	score, from, rp := analyzer.calculateMXScore(results)
 
-	if score != 50 {
-		t.Errorf("score = %d, want 50", score)
+	if score != 38 {
+		t.Errorf("score = %d, want 38", score)
 	}
-	if fmt.Sprint(issueTypes(from)) != fmt.Sprint([]model.IssueType{model.IssueTypeMxInvalid}) || *from[0].Penalty != 0 {
-		t.Errorf("From issues = %v, want one free mx_invalid", from)
+	if fmt.Sprint(issueTypes(from)) != fmt.Sprint([]model.IssueType{model.IssueTypeMxInvalid}) || *from[0].Penalty != 12 {
+		t.Errorf("From issues = %v, want one mx_invalid costing a quarter of its 50 points", from)
 	}
 	if fmt.Sprint(issueTypes(rp)) != fmt.Sprint([]model.IssueType{model.IssueTypeMxMissing}) || *rp[0].Penalty != 50 {
 		t.Errorf("Return-Path issues = %v, want mx_missing costing 50", rp)

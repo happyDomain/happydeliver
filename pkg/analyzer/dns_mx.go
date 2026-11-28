@@ -284,7 +284,8 @@ func mxIssues(c *checkScore, domain string, records *[]model.MXRecord, reach *mo
 			fmt.Sprintf("No MX record of %s leads to a server: %s.", domain, strings.Join(invalid, "; ")),
 			"Make every MX record point to a hostname that resolves to a server accepting mail."))
 	case len(invalid) > 0:
-		c.note(newIssue(model.IssueTypeMxInvalid, model.IssueSeverityMedium, domain,
+		// Mail still reaches the valid ones, after trying those in vain.
+		c.deduct(full/4, newIssue(model.IssueTypeMxInvalid, model.IssueSeverityMedium, domain,
 			fmt.Sprintf("Some MX records of %s are invalid: %s.", domain, strings.Join(invalid, "; ")),
 			"Make every MX record point to a hostname that resolves to a server accepting mail."))
 	}
