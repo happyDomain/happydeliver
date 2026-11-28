@@ -720,6 +720,7 @@
                         {@const props = parseVerdictDetails(bimi.details).properties}
                         {@const policy = dmarcRecord?.policy}
                         {@const enforced = policy === "quarantine" || policy === "reject"}
+                        {@const authority = bimi.authority ?? props["policy.authority"]}
                         <VerdictFacts
                             raw={rawVerdict("bimi", bimi.result, bimi.details)}
                             links={[{ href: "#dns-bimi", label: "BIMI record check" }]}
@@ -734,6 +735,23 @@
                             {/if}
                             {#if props["header.selector"]}
                                 <FactRow label="Selector" value={props["header.selector"]} mono />
+                            {/if}
+                            {#if authority}
+                                <FactRow
+                                    label="Mark certificate"
+                                    value={authority}
+                                    ok={authority === "pass"
+                                        ? true
+                                        : authority === "fail"
+                                          ? false
+                                          : undefined}
+                                    okLabel={authority === "pass"
+                                        ? "validated by the receiver"
+                                        : "rejected by the receiver"}
+                                />
+                            {/if}
+                            {#if props["policy.mark-type"]}
+                                <FactRow label="Mark type" value={props["policy.mark-type"]} />
                             {/if}
                             {@render receiverNote(bimi.details)}
                             {#snippet help()}
