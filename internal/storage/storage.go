@@ -162,8 +162,8 @@ func (s *DBStorage) DeleteOldReports(olderThan time.Time) (int64, error) {
 // reportSummaryRow is used internally to scan SQL results before converting to model.TestSummary
 type reportSummaryRow struct {
 	TestID     uuid.UUID
-	Score      int
-	Grade      string
+	Score      *int // nil when the report has no overall grade
+	Grade      *string
 	FromDomain string
 	Source     string
 	CreatedAt  time.Time
@@ -196,8 +196,10 @@ func (r reportSummaryRow) summary() model.TestSummary {
 	s := model.TestSummary{
 		TestId:    utils.UUIDToBase32(r.TestID),
 		Score:     r.Score,
-		Grade:     model.TestSummaryGrade(r.Grade),
 		CreatedAt: r.CreatedAt,
+	}
+	if r.Grade != nil && *r.Grade != "" {
+		s.Grade = utils.PtrTo(model.TestSummaryGrade(*r.Grade))
 	}
 	if r.FromDomain != "" {
 		s.FromDomain = utils.PtrTo(r.FromDomain)

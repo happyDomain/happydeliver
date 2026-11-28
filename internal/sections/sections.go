@@ -369,6 +369,8 @@ func GradeLabel(grade string) string {
 		return "Critical Issues"
 	case "F":
 		return "Severe Problems"
+	case "":
+		return "Not Graded"
 	default:
 		return "Unknown Status"
 	}

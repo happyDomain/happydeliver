@@ -181,7 +181,11 @@ func (r *Renderer) Render(report *model.Report, domain string) ([]byte, error) {
 	copy(img.Pix, r.background.Pix)
 
 	r.drawDomain(img, domain)
-	r.drawGrade(img, string(report.Grade))
+	var grade string
+	if report.Grade != nil {
+		grade = string(*report.Grade)
+	}
+	r.drawGrade(img, grade)
 	r.drawTiles(img, report)
 
 	var buf bytes.Buffer
@@ -234,9 +238,13 @@ func fit(title *style, text string) {
 }
 
 func (r *Renderer) drawGrade(img *image.RGBA, grade string) {
-	big := newStyle(r.lexend, 700, 80*cardScale, gradeColor(grade))
+	shown := grade
+	if shown == "" {
+		shown = notAvailable
+	}
+	big := newStyle(r.lexend, 700, 80*cardScale, gradeColor(shown))
 	big.tracking = -0.02 * big.size
-	big.draw(img, grade, cardCenterX, 134, middle)
+	big.draw(img, shown, cardCenterX, 134, middle)
 
 	newStyle(r.lexend, 700, 24*cardScale, black).draw(img, sections.GradeLabel(grade), cardCenterX, 178, middle)
 }

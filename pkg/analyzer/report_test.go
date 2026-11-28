@@ -133,8 +133,8 @@ func TestGenerateReport(t *testing.T) {
 		t.Errorf("TestId = %s, want %s", report.TestId, expectedTestID)
 	}
 
-	if report.Score < 0 || report.Score > 100 {
-		t.Errorf("Score %v is out of bounds", report.Score)
+	if report.Score != nil && (*report.Score < 0 || *report.Score > 100) {
+		t.Errorf("Score %v is out of bounds", *report.Score)
 	}
 
 	if report.Summary == nil {
@@ -339,6 +339,8 @@ func TestGenerateReportExcludesCategoriesThatDidNotRun(t *testing.T) {
 
 	email := createTestEmail()
 	results := gen.AnalyzeEmail(email, AnalysisOptions{})
+	// Without authentication verdicts the report would get no overall score at all
+	results.Authentication = passingAuthentication()
 
 	report := gen.GenerateReport(testID, results)
 
@@ -372,8 +374,57 @@ func TestGenerateReportExcludesCategoriesThatDidNotRun(t *testing.T) {
 	}
 	expectedScore := totalScore / categoryCount
 
-	if report.Score != expectedScore {
+	if report.Score == nil || *report.Score != expectedScore {
 		t.Errorf("Score = %v, want %v (average of categories that ran, excluding blacklist and spam)", report.Score, expectedScore)
+	}
+	if report.Grade == nil {
+		t.Error("Grade should be set when authentication was graded")
+	}
+}
+
+// TestGenerateReportUngradedAuthentication checks that a report whose
+// authentication could not be graded gets neither an overall score nor an
+// overall grade: the other categories alone would flatter the message, and a
+// partial authentication score would blame it for verdicts never reported.
+func TestGenerateReportUngradedAuthentication(t *testing.T) {
+	gen := NewReportGenerator(GeneratorOptions{DNSTimeout: 10 * time.Second, HTTPTimeout: 10 * time.Second, RBLs: DefaultRBLs, DNSWLs: DefaultDNSWLs})
+
+	t.Run("no Authentication-Results", func(t *testing.T) {
+		results := gen.AnalyzeEmail(createTestEmail(), AnalysisOptions{})
+		report := gen.GenerateReport(uuid.New(), results)
+
+		if report.Summary.AuthenticationGrade != "" {
+			t.Errorf("authentication grade = %q, want none", report.Summary.AuthenticationGrade)
+		}
+		if report.Score != nil || report.Grade != nil {
+			t.Errorf("overall score = %v, grade = %v, want neither", report.Score, report.Grade)
+		}
+	})
+
+	t.Run("upload missing the DMARC verdict", func(t *testing.T) {
+		results := gen.AnalyzeEmail(createTestEmail(), AnalysisOptions{Source: model.ReportSourceUploaded})
+		results.Authentication = passingAuthentication()
+		results.Authentication.Dmarc = nil
+		report := gen.GenerateReport(uuid.New(), results)
+
+		if report.Summary.AuthenticationScore == 0 {
+			t.Error("the partial authentication score should be kept")
+		}
+		if report.Summary.AuthenticationGrade != "" {
+			t.Errorf("authentication grade = %q, want none", report.Summary.AuthenticationGrade)
+		}
+		if report.Score != nil || report.Grade != nil {
+			t.Errorf("overall score = %v, grade = %v, want neither", report.Score, report.Grade)
+		}
+	})
+}
+
+// passingAuthentication is a receiver's verdict passing every required mechanism.
+func passingAuthentication() *model.AuthenticationResults {
+	return &model.AuthenticationResults{
+		Spf:   &model.AuthResult{Result: model.AuthResultResultPass},
+		Dkim:  &[]model.AuthResult{{Result: model.AuthResultResultPass}},
+		Dmarc: &model.AuthResult{Result: model.AuthResultResultPass},
 	}
 }
 

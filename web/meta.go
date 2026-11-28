@@ -289,9 +289,13 @@ func reportMeta(store reportStore) metaFunc {
 			m.Image = reportImagePath(testID)
 		}
 
-		m.Description = "Deliverability score: " + strconv.Itoa(summary.Score) + "/100"
-		if summary.Grade.Valid() {
-			m.Description += " (grade " + string(summary.Grade) + ")"
+		if summary.Score == nil {
+			m.Description = "Deliverability report: authentication could not be graded."
+			return m
+		}
+		m.Description = "Deliverability score: " + strconv.Itoa(*summary.Score) + "/100"
+		if summary.Grade != nil && summary.Grade.Valid() {
+			m.Description += " (grade " + string(*summary.Grade) + ")"
 		}
 		m.Description += "."
 		return m

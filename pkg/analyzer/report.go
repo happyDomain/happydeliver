@@ -483,6 +483,15 @@ func (r *ReportGenerator) GenerateReport(testID uuid.UUID, results *AnalysisResu
 		report.RawHeaders = &results.Email.RawHeaders
 	}
 
+	// Authentication is what receivers decide on first: without its grade,
+	// the other categories cannot tell how the message will be received, so
+	// the report gets neither a score nor a grade. Averaging the others alone
+	// would flatter the message, and counting a partial authentication score
+	// would blame the sender for verdicts that were never reported.
+	if report.Summary.AuthenticationGrade == "" {
+		return report
+	}
+
 	// Calculate overall score as mean of the category scores that actually
 	// ran. A category reports an empty (or NUL, for the header rune-based
 	// grade) grade when it did not run at all, in which case its score is
@@ -513,14 +522,11 @@ func (r *ReportGenerator) GenerateReport(testID uuid.UUID, results *AnalysisResu
 		categoryGrades = append(categoryGrades, c.grade)
 	}
 
-	if categoryCount > 0 {
-		report.Score = totalScore / categoryCount
-	} else {
-		report.Score = 0
-	}
+	// Authentication was graded, so at least one category ran.
+	score := totalScore / categoryCount
 
-	report.Grade = grade.Report(report.Score)
-	if report.Score >= 100 {
+	overall := grade.Report(score)
+	if score >= 100 {
 		hasLessThanA := false
 
 		for _, grade := range categoryGrades {
@@ -530,7 +536,7 @@ func (r *ReportGenerator) GenerateReport(testID uuid.UUID, results *AnalysisResu
 		}
 
 		if !hasLessThanA {
-			report.Grade = "A+"
+			overall = "A+"
 		}
 	} else {
 		var minusGrade byte = 0
@@ -540,8 +546,11 @@ func (r *ReportGenerator) GenerateReport(testID uuid.UUID, results *AnalysisResu
 			}
 		}
 
-		report.Grade = model.ReportGrade(string([]byte{'A' + minusGrade}))
+		overall = model.ReportGrade(string([]byte{'A' + minusGrade}))
 	}
+
+	report.Score = utils.PtrTo(score)
+	report.Grade = utils.PtrTo(overall)
 
 	return report
 }

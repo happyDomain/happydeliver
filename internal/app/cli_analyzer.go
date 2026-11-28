@@ -101,7 +101,11 @@ func outputHumanReadable(result *analyzer.AnalysisResult, emailAnalyzer *analyze
 	fmt.Fprintln(writer, "\n"+strings.Repeat("=", 70))
 	fmt.Fprintln(writer, "EMAIL DELIVERABILITY ANALYSIS REPORT")
 	fmt.Fprintln(writer, strings.Repeat("=", 70))
-	fmt.Fprintf(writer, "\nOverall Score: %d/100 (Grade: %s)\n", report.Score, report.Grade)
+	if report.Score != nil && report.Grade != nil {
+		fmt.Fprintf(writer, "\nOverall Score: %d/100 (Grade: %s)\n", *report.Score, *report.Grade)
+	} else {
+		fmt.Fprintln(writer, "\nOverall Score: N/A (authentication could not be graded)")
+	}
 	fmt.Fprintf(writer, "Test ID: %s\n", report.TestId)
 	fmt.Fprintf(writer, "Generated: %s\n", report.CreatedAt.Format("2006-01-02 15:04:05 MST"))
 
@@ -114,8 +118,12 @@ func outputHumanReadable(result *analyzer.AnalysisResult, emailAnalyzer *analyze
 		summary := report.Summary
 		fmt.Fprintf(writer, "  DNS Configuration:              %3d%% (%s)\n",
 			summary.DnsScore, summary.DnsGrade)
+		authGrade := string(summary.AuthenticationGrade)
+		if authGrade == "" {
+			authGrade = "N/A"
+		}
 		fmt.Fprintf(writer, "  Authentication:                 %3d%% (%s)\n",
-			summary.AuthenticationScore, summary.AuthenticationGrade)
+			summary.AuthenticationScore, authGrade)
 		fmt.Fprintf(writer, "  Blacklist Status:               %3d%% (%s)\n",
 			summary.BlacklistScore, summary.BlacklistGrade)
 		fmt.Fprintf(writer, "  Header Quality:                 %3d%% (%s)\n",

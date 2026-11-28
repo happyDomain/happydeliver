@@ -706,15 +706,23 @@
                     {segment.text}
                 {/if}
             {/each}
-            Overall, your email received a grade <GradeDisplay
-                grade={report.grade}
-                score={report.score}
-                size="inline"
-            />{#if report.grade == "A" || report.grade == "A+"}, well done 🎉{:else if report.grade == "C" || report.grade == "D"}:
-                you should try to increase your score to ensure inbox delivery.{:else if report.grade == "E"}:
-                you could have delivery issues with common providers.{:else if report.grade == "F"}:
-                it will most likely be rejected by most providers.{:else}!{/if} Check the details below
-            🔽
+            {#if !report.grade}
+                Authentication could not be fully checked, so your email
+                <a href="#authentication-details" class="summary-link fw-semibold text-warning"
+                    >received no overall grade</a
+                >: the other checks alone cannot tell how it will be received. Check the details
+                below 🔽
+            {:else}
+                Overall, your email received a grade <GradeDisplay
+                    grade={report.grade}
+                    score={report.score}
+                    size="inline"
+                />{#if report.grade == "A" || report.grade == "A+"}, well done 🎉{:else if report.grade == "C" || report.grade == "D"}:
+                    you should try to increase your score to ensure inbox delivery.{:else if report.grade == "E"}:
+                    you could have delivery issues with common providers.{:else if report.grade == "F"}:
+                    it will most likely be rejected by most providers.{:else}!{/if} Check the details
+                below 🔽
+            {/if}
         </p>
         {#if knownAge}
             <p class="text-muted small fst-italic" class:mb-0={!children}>

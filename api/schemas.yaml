@@ -60,8 +60,6 @@ components:
       required:
         - id
         - test_id
-        - score
-        - grade
         - created_at
       properties:
         id:
@@ -76,12 +74,12 @@ components:
           type: integer
           minimum: 0
           maximum: 100
-          description: Overall deliverability score as percentage (0-100)
+          description: Overall deliverability score as percentage (0-100). Absent, like the grade, when authentication could not be graded, as the other categories alone cannot tell how the message will be received.
           example: 85
         grade:
           type: string
           enum: [A+, A, B, C, D, E, F]
-          description: Letter grade representation of the score (A+ is best, F is worst)
+          description: Letter grade representation of the score (A+ is best, F is worst). Absent, like the score, when authentication could not be graded.
           example: "A"
         summary:
           $ref: '#/components/schemas/ScoreSummary'
@@ -3109,8 +3107,6 @@ components:
       type: object
       required:
         - test_id
-        - score
-        - grade
         - created_at
       properties:
         test_id:
@@ -3121,11 +3117,11 @@ components:
           type: integer
           minimum: 0
           maximum: 100
-          description: Overall deliverability score (0-100)
+          description: Overall deliverability score (0-100), absent when authentication could not be graded
         grade:
           type: string
           enum: [A+, A, B, C, D, E, F]
-          description: Letter grade
+          description: Letter grade, absent when authentication could not be graded
         from_domain:
           type: string
           description: Sender domain extracted from the report

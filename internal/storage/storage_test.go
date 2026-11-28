@@ -45,7 +45,7 @@ func TestGetReportSummary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary.Score != 85 || summary.Grade != "B" || summary.FromDomain == nil || *summary.FromDomain != "example.com" {
+	if summary.Score == nil || *summary.Score != 85 || summary.Grade == nil || *summary.Grade != "B" || summary.FromDomain == nil || *summary.FromDomain != "example.com" {
 		t.Errorf("unexpected summary: %+v", summary)
 	}
 

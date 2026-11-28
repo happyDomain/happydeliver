@@ -163,6 +163,8 @@
                 return "Critical Issues";
             case "F":
                 return "Severe Problems";
+            case "":
+                return "Not Graded";
             default:
                 return "Unknown Status";
         }
@@ -175,6 +177,7 @@
             {#if pending}
                 <TileLoader width="6rem" label={pendingTitle} />
             {:else}
+                <!-- N/A when authentication has no grade: it is what receivers decide on first. -->
                 <GradeDisplay {grade} {score} size="large" />
             {/if}
         </div>
@@ -188,6 +191,12 @@
         <p class="text-muted mb-4">
             {subtitle}{#if subject}&#32;of <span class="font-monospace text-body">{subject}</span
                 >{/if}
+            {#if summary && !grade && !pending}
+                <span class="d-block small">
+                    Authentication could not be fully checked, and without it the other checks
+                    cannot tell how your email will be received.
+                </span>
+            {/if}
         </p>
 
         {#if shownTiles.length > 0}

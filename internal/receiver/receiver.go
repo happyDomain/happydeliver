@@ -208,7 +208,11 @@ func (r *EmailReceiver) ProcessEmailBytes(rawEmail []byte, recipientEmail string
 		return fmt.Errorf("failed to analyze email: %w", err)
 	}
 
-	log.Printf("Analysis complete. Grade: %s. Score: %d/100", result.Report.Grade, result.Report.Score)
+	if result.Report.Score != nil && result.Report.Grade != nil {
+		log.Printf("Analysis complete. Grade: %s. Score: %d/100", *result.Report.Grade, *result.Report.Score)
+	} else {
+		log.Printf("Analysis complete. Not graded: authentication could not be graded")
+	}
 
 	// Warn if the last Received hop doesn't match the expected receiver hostname
 	if r.config.Email.ReceiverHostname != "" &&

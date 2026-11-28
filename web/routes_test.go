@@ -58,7 +58,7 @@ func (f fakeSummaries) GetReportJSON(testID uuid.UUID) ([]byte, error) {
 	}
 	return json.Marshal(model.Report{
 		Score:      summary.Score,
-		Grade:      model.ReportGrade(summary.Grade),
+		Grade:      (*model.ReportGrade)(summary.Grade),
 		DnsResults: &model.DNSResults{FromDomain: *summary.FromDomain},
 	})
 }
@@ -67,17 +67,22 @@ var (
 	reportID      = uuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
 	shadyReportID = uuid.MustParse("6ba7b811-9dad-11d1-80b4-00c04fd430c8")
 	pendingID     = uuid.MustParse("6ba7b812-9dad-11d1-80b4-00c04fd430c8")
+	ungradedID    = uuid.MustParse("6ba7b813-9dad-11d1-80b4-00c04fd430c8")
 
 	summaries = fakeSummaries{
 		reportID: {
-			Score:      85,
-			Grade:      "B",
+			Score:      utils.PtrTo(85),
+			Grade:      utils.PtrTo(model.TestSummaryGradeB),
 			FromDomain: utils.PtrTo("example.com"),
 		},
 		shadyReportID: {
-			Score:      12,
-			Grade:      "F",
+			Score:      utils.PtrTo(12),
+			Grade:      utils.PtrTo(model.TestSummaryGradeF),
 			FromDomain: utils.PtrTo("<b>example.com</b>"),
+		},
+		// Authentication could not be graded: no overall score nor grade
+		ungradedID: {
+			FromDomain: utils.PtrTo("example.com"),
 		},
 	}
 )
@@ -166,6 +171,7 @@ func TestFallbackPageMeta(t *testing.T) {
 		{"/domain/%22example.com", "Domain Test - HappyDeliver", domainDescription},
 		{"/test/" + utils.UUIDToBase32(reportID), "Test of example.com " + short(reportID) + " - HappyDeliver", "Deliverability score: 85/100 (grade B)."},
 		{"/test/" + utils.UUIDToBase32(shadyReportID), "Test " + short(shadyReportID) + " - HappyDeliver", "Deliverability score: 12/100 (grade F)."},
+		{"/test/" + utils.UUIDToBase32(ungradedID), "Test of example.com " + short(ungradedID) + " - HappyDeliver", "Deliverability report: authentication could not be graded."},
 		{"/test/" + utils.UUIDToBase32(pendingID), "Test " + short(pendingID) + " - HappyDeliver", defaultMeta.Description},
 		{"/test/not-a-test", "Test - HappyDeliver", defaultMeta.Description},
 		{"/history/", "Test History - HappyDeliver", defaultMeta.Description},
@@ -181,7 +187,7 @@ func TestFallbackPageMeta(t *testing.T) {
 		// A report has its own image, drawn without the domain when it is
 		// not a valid one.
 		image := "http://example.com" + defaultImage
-		for _, id := range []uuid.UUID{reportID, shadyReportID} {
+		for _, id := range []uuid.UUID{reportID, shadyReportID, ungradedID} {
 			if tt.target == "/test/"+utils.UUIDToBase32(id) && reportImages() != nil {
 				image = "http://example.com" + reportImagePath(id)
 			}
@@ -368,7 +374,7 @@ func TestDecodeReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Grade != "B" || r.DnsResults == nil || r.DnsResults.FromDomain != "example.com" {
+	if r.Grade == nil || *r.Grade != "B" || r.DnsResults == nil || r.DnsResults.FromDomain != "example.com" {
 		t.Errorf("got %+v", r)
 	}
 

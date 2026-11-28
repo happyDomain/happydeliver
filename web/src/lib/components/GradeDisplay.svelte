@@ -25,8 +25,10 @@
 <strong class={getSizeClass(size)} style="color: {getGradeColor(grade)}; font-weight: 700;">
     {#if grade}
         {grade}
-    {:else}
+    {:else if score !== undefined}
         {score}%
+    {:else}
+        N/A
     {/if}
 </strong>
 

@@ -49,7 +49,13 @@
                     </td>
                     <td class="p-0">
                         <a {href} class="d-block p-2 text-reset text-decoration-none" tabindex="-1">
-                            <span class="badge bg-secondary">{test.score}%</span>
+                            {#if test.score !== undefined}
+                                <span class="badge bg-secondary">{test.score}%</span>
+                            {:else}
+                                <span class="text-muted" title="Authentication could not be graded"
+                                    >-</span
+                                >
+                            {/if}
                         </a>
                     </td>
                     <td class="p-0">
