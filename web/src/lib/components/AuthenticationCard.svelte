@@ -20,6 +20,7 @@
         type MessageSource,
         type VerdictMechanism,
     } from "#lib/authentication.js";
+    import { bimiReasonOf, ownChecksStatus } from "#lib/bimi.js";
     import { docs } from "#lib/docs.js";
     import { listed } from "#lib/issues.js";
     import type { SectionStatus } from "#lib/sections.js";
@@ -717,13 +718,27 @@
                 <div class="card-body">
                     {#if authentication.bimi}
                         {@const bimi = authentication.bimi}
-                        {@const props = parseVerdictDetails(bimi.details).properties}
+                        {@const parsed = parseVerdictDetails(bimi.details)}
+                        {@const props = parsed.properties}
                         {@const policy = dmarcRecord?.policy}
                         {@const enforced = policy === "quarantine" || policy === "reject"}
+                        <!-- Why the receiver did not pass it, when it said so in words this
+                             report knows: what that step requires, and how this report's own
+                             checks of the same thing came out. -->
+                        {@const reason =
+                            bimi.result !== "pass" ? bimiReasonOf(parsed.comments) : undefined}
+                        {@const own = reason
+                            ? ownChecksStatus(reason, dnsResults?.bimi_record)
+                            : undefined}
                         {@const authority = bimi.authority ?? props["policy.authority"]}
                         <VerdictFacts
                             raw={rawVerdict("bimi", bimi.result, bimi.details)}
-                            links={[{ href: "#dns-bimi", label: "BIMI record check" }]}
+                            links={[
+                                ...(reason && reason.link.href !== "#dns-bimi"
+                                    ? [reason.link]
+                                    : []),
+                                { href: "#dns-bimi", label: "BIMI record check" },
+                            ]}
                         >
                             {@render verdictRow("bimi", bimi.result, false)}
                             {#if bimi.domain ?? props["header.d"]}
@@ -755,6 +770,27 @@
                             {/if}
                             {@render receiverNote(bimi.details)}
                             {#snippet help()}
+                                {#if reason}
+                                    <FactRow label="What the receiver checks">
+                                        {reason.hint}
+                                    </FactRow>
+                                {/if}
+                                {#if own}
+                                    <FactRow
+                                        label="Checked here"
+                                        ok={own === "pass"}
+                                        okLabel={own === "pass" ? "valid here" : "broken here too"}
+                                    >
+                                        {#if own === "pass"}
+                                            This report finds that part valid: the receiver applies
+                                            a stricter rule, or fetched it at another time. Other
+                                            receivers may well display the logo.
+                                        {:else}
+                                            This report finds the same part broken: the BIMI record
+                                            check says what to fix.
+                                        {/if}
+                                    </FactRow>
+                                {/if}
                                 {#if policy}
                                     <FactRow
                                         label="DMARC policy"
