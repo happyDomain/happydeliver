@@ -46,6 +46,7 @@ const issueLabels: Record<Issue["type"], string> = {
     missing_header: "Missing required header",
     invalid_message_id: "Malformed Message-ID",
     reply_without_references: "Reply without a thread",
+    reply_to_missing_noreply: "No-reply sender without a Reply-To",
     duplicate_header: "Header appears more than once",
     invalid_date: "Unreadable Date header",
     invalid_mime_version: "Unexpected MIME-Version",

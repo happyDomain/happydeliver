@@ -35,6 +35,8 @@ import (
 	"git.happydns.org/happyDeliver/pkg/domainname"
 
 	"git.happydns.org/happyDeliver/pkg/mailmsg"
+
+	gomail "github.com/emersion/go-message/mail"
 )
 
 // HeaderAnalyzer analyzes email header quality and structure
@@ -90,8 +92,9 @@ func (h *HeaderAnalyzer) CalculateHeaderScore(analysis *model.HeaderAnalysis, dm
 	// Check recommended headers (15 points)
 	recommendedHeaders := []string{"subject", "to"}
 
-	// Add reply-to when from is a no-reply address
-	if h.isNoReplyAddress(headers["from"]) {
+	// Add reply-to when from is a no-reply address: GenerateHeaderAnalysis
+	// then checked it as recommended, any other Reply-To being optional.
+	if check, exists := headers["reply-to"]; exists && check.Importance != nil && *check.Importance == model.HeaderCheckImportanceRecommended {
 		recommendedHeaders = append(recommendedHeaders, "reply-to")
 	}
 
@@ -105,7 +108,9 @@ func (h *HeaderAnalyzer) CalculateHeaderScore(analysis *model.HeaderAnalysis, dm
 	}
 	score += presentRecommended * 15 / recommendedCount
 
-	if presentRecommended < recommendedCount {
+	// Subject and To are expected of any message; the Reply-To a no-reply
+	// From calls for is only recommended, and costs points but not grade.
+	if !headers["subject"].Present || !headers["to"].Present {
 		maxGrade -= 1
 	}
 
@@ -216,26 +221,50 @@ func (h *HeaderAnalyzer) parseEmailDate(dateStr string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("unable to parse date string: %s", dateStr)
 }
 
-// isNoReplyAddress checks if a header check represents a no-reply email address
-func (h *HeaderAnalyzer) isNoReplyAddress(headerCheck model.HeaderCheck) bool {
-	if !headerCheck.Present || headerCheck.Value == nil {
+// noReplyWords spell the mailbox names that say they take no replies, once
+// their words are run together: noreply, no-reply, do_not_reply,
+// ne.pas.repondre...
+var noReplyWords = map[string]bool{"noreply": true, "donotreply": true, "nepasrepondre": true}
+
+// isNoReplyLocalPart says whether a mailbox name says it takes no replies.
+// The name is cut into words at "-", "_", "." and "+", and some run of whole
+// words must spell one of noReplyWords: "newsletter-noreply" does, but
+// "bruno.reply" or "techno-reply" do not, though they read "noreply" once
+// the separators are gone.
+func isNoReplyLocalPart(local string) bool {
+	words := strings.FieldsFunc(strings.ToLower(local), func(r rune) bool {
+		return r == '-' || r == '_' || r == '.' || r == '+'
+	})
+	for i := range words {
+		run := ""
+		for _, word := range words[i:] {
+			run += word
+			if noReplyWords[run] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isNoReplyFrom says whether the From header holds an address whose
+// mailbox says it takes no replies. Only the local part counts: a display
+// name may mention "no-reply" for an address that accepts replies. The header
+// is parsed as it was received, not as checkHeader shows it, whose display
+// names are no longer quoted.
+func (h *HeaderAnalyzer) isNoReplyFrom(email *mailmsg.Message) bool {
+	// go-message's parser, unlike net/mail's, decodes display names in any
+	// charset: one it cannot read would hide the mailbox behind an error.
+	addrs, err := gomail.ParseAddressList(email.Header.Get("From"))
+	if err != nil {
 		return false
 	}
-
-	value := strings.ToLower(*headerCheck.Value)
-	noReplyPatterns := []string{
-		"no-reply",
-		"noreply",
-		"ne-pas-repondre",
-		"nepasrepondre",
-	}
-
-	for _, pattern := range noReplyPatterns {
-		if strings.Contains(value, pattern) {
+	for _, addr := range addrs {
+		at := strings.LastIndexByte(addr.Address, '@')
+		if at >= 0 && isNoReplyLocalPart(addr.Address[:at]) {
 			return true
 		}
 	}
-
 	return false
 }
 
@@ -298,13 +327,16 @@ func (h *HeaderAnalyzer) GenerateHeaderAnalysis(email *mailmsg.Message, authResu
 		addCheck(headerName, "required")
 	}
 
-	// Check recommended headers
-	recommendedHeaders := []string{}
-	if h.isNoReplyAddress(headers["from"]) {
-		recommendedHeaders = append(recommendedHeaders, "Reply-To")
-	}
-	for _, headerName := range recommendedHeaders {
-		addCheck(headerName, "recommended")
+	// A no-reply From leaves recipients no way to answer unless a Reply-To
+	// gives them one: Outlook.com asks high-volume senders that the From or
+	// the Reply-To receive replies.
+	if h.isNoReplyFrom(email) {
+		addCheck("Reply-To", "recommended")
+		if !headers["reply-to"].Present {
+			issues = append(issues, newIssue(model.IssueTypeReplyToMissingNoreply, model.IssueSeverityLow, "Reply-To",
+				"The From address says it takes no replies and no Reply-To offers another, so recipients cannot answer: a reader with a question, or wanting to stop receiving these messages, is left with the spam button.",
+				"Add a Reply-To header pointing to a mailbox someone reads, or send from an address that accepts replies."))
+		}
 	}
 
 	// Check MIME-Version header (recommended but absence is not penalized)

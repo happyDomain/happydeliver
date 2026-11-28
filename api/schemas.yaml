@@ -431,6 +431,7 @@ components:
             - missing_header
             - invalid_message_id
             - reply_without_references
+            - reply_to_missing_noreply
             - duplicate_header
             - invalid_date
             - invalid_mime_version

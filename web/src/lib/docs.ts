@@ -94,6 +94,11 @@ export const docs = {
         title: "BIMI requires a mark certificate",
         url: "https://support.google.com/a/answer/10911320",
     },
+    outlookSenders: {
+        label: "Outlook.com",
+        title: "Requirements for high-volume senders",
+        url: "https://techcommunity.microsoft.com/blog/microsoftthreatprotectionblog/strengthening-email-ecosystem-outlook%E2%80%99s-new-requirements-for-high%E2%80%90volume-senders/4399730",
+    },
     yahooSenders: {
         label: "Yahoo",
         title: "Sender best practices",
@@ -191,6 +196,7 @@ const issueDocs: Partial<Record<string, DocLink[]>> = {
     homograph_url: [docs.confusables],
     invalid_message_id: [docs.messageId],
     reply_without_references: [docs.messageId],
+    reply_to_missing_noreply: [docs.originator, docs.outlookSenders],
     domain_misaligned: [docs.dmarcAlignment],
     domain_relaxed_aligned: [docs.dmarcAlignment],
     return_path_misaligned: [docs.dmarcAlignment],

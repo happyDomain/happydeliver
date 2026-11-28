@@ -1745,3 +1745,145 @@ func TestGenerateHeaderAnalysisValidatesReplyTo(t *testing.T) {
 		t.Error("no invalid_address issue located at Reply-To")
 	}
 }
+
+// A no-reply From without a Reply-To says why it costs header points.
+func TestGenerateHeaderAnalysisReportsNoReplyWithoutReplyTo(t *testing.T) {
+	base := map[string]string{
+		"From": "noreply@example.com", "To": "rcpt@example.com", "Subject": "Hi",
+		"Date": "Mon, 01 Jan 2024 12:00:00 +0000", "Message-ID": "<1@example.com>",
+	}
+	tests := []struct {
+		name  string
+		extra map[string]string
+		want  bool
+	}{
+		{"no-reply without Reply-To", nil, true},
+		{"no-reply with Reply-To", map[string]string{"Reply-To": "support@example.com"}, false},
+		{"regular sender", map[string]string{"From": "sender@example.com"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fields := map[string]string{}
+			for k, v := range base {
+				fields[k] = v
+			}
+			for k, v := range tt.extra {
+				fields[k] = v
+			}
+			email := &mailmsg.Message{Header: createHeaderWithFields(fields)}
+			analysis := NewHeaderAnalyzer().GenerateHeaderAnalysis(email, nil)
+			got := false
+			for _, issue := range *analysis.Issues.Headers {
+				if issue.Type == model.IssueTypeReplyToMissingNoreply {
+					got = true
+					if issue.Location == nil || *issue.Location != "Reply-To" {
+						t.Errorf("location = %v, want Reply-To", issue.Location)
+					}
+				}
+			}
+			if got != tt.want {
+				t.Errorf("reply_to_missing_noreply reported = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// Only the mailbox name of an address says it takes no replies, whatever
+// separators spell it, and only in whole words.
+func TestIsNoReplyFrom(t *testing.T) {
+	tests := []struct {
+		value string
+		want  bool
+	}{
+		{"noreply@example.com", true},
+		{"no-reply@example.com", true},
+		{"No_Reply@example.com", true},
+		{"donotreply@example.com", true},
+		{"do-not-reply@example.com", true},
+		{"do_not_reply@example.com", true},
+		{"do.not.reply@example.com", true},
+		{"donot-reply@example.com", true},
+		{"ne-pas-repondre@example.com", true},
+		{"newsletter-noreply@example.com", true},
+		{"noreply+bounces@example.com", true},
+		{"Example <noreply@example.com>", true},
+		{`"Doe, John" <noreply@example.com>`, true},
+		{`"Shop: Orders" <no-reply@example.com>`, true},
+		{`"support@example.com" <noreply@example.com>`, true},
+		{"=?UTF-8?Q?Boutique_=C3=A9t=C3=A9?= <noreply@example.com>", true},
+		{"=?windows-1252?Q?Soci=E9t=E9?= <noreply@example.com>", true},
+		{"=?ISO-8859-15?Q?Soci=E9t=E9?= <noreply@example.com>", true},
+		{"alice@example.com, noreply@example.com", true},
+		{"sender@example.com", false},
+		{"bruno.reply@example.com", false},
+		{"techno-reply@example.com", false},
+		{"pianoreply@example.com", false},
+		{"Alerts (no-reply questions) <alerts@example.com>", false},
+		{"No-Reply Team <team@example.com>", false},
+		{"sender@noreply.example.com", false},
+		{"not an address", false},
+	}
+	h := NewHeaderAnalyzer()
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			email := &mailmsg.Message{Header: mail.Header{"From": {tt.value}}}
+			if got := h.isNoReplyFrom(email); got != tt.want {
+				t.Errorf("isNoReplyFrom(%q) = %v, want %v", tt.value, got, tt.want)
+			}
+		})
+	}
+	if h.isNoReplyFrom(&mailmsg.Message{Header: mail.Header{}}) {
+		t.Error("an absent header is a no-reply address")
+	}
+}
+
+// A display name checkHeader shows unquoted still lets a no-reply From be
+// seen, and its missing Reply-To reported.
+func TestGenerateHeaderAnalysisNoReplyQuotedName(t *testing.T) {
+	email := &mailmsg.Message{
+		Header: createHeaderWithFields(map[string]string{
+			"From": `"Doe, John" <noreply@example.com>`, "To": "rcpt@example.com", "Subject": "Hi",
+			"Date": "Mon, 01 Jan 2024 12:00:00 +0000", "Message-ID": "<1@example.com>",
+		}),
+		Parts: []mailmsg.Part{{ContentType: "text/plain", Content: "test"}},
+	}
+	analysis := NewHeaderAnalyzer().GenerateHeaderAnalysis(email, nil)
+	check, ok := (*analysis.Headers)["reply-to"]
+	if !ok || check.Importance == nil || *check.Importance != model.HeaderCheckImportanceRecommended {
+		t.Fatalf("reply-to check = %+v, want a recommended one", check)
+	}
+	if !slices.ContainsFunc(*analysis.Issues.Headers, func(i model.Issue) bool {
+		return i.Type == model.IssueTypeReplyToMissingNoreply
+	}) {
+		t.Error("reply_to_missing_noreply not reported")
+	}
+}
+
+// The Reply-To a no-reply From calls for costs 5 points when missing, but not
+// the grade: it is only recommended.
+func TestCalculateHeaderScoreNoReplyWithoutReplyTo(t *testing.T) {
+	message := func(extra map[string]string) *mailmsg.Message {
+		fields := map[string]string{
+			"From": "noreply@example.com", "To": "rcpt@example.com", "Subject": "Hi",
+			"Date": "Mon, 01 Jan 2024 12:00:00 +0000", "Message-ID": "<1@example.com>",
+		}
+		for k, v := range extra {
+			fields[k] = v
+		}
+		return &mailmsg.Message{
+			Header: createHeaderWithFields(fields),
+			Parts:  []mailmsg.Part{{ContentType: "text/plain", Content: "test"}},
+		}
+	}
+	analyzer := NewHeaderAnalyzer()
+	withScore, withGrade := analyzer.CalculateHeaderScore(
+		analyzer.GenerateHeaderAnalysis(message(map[string]string{"Reply-To": "support@example.com"}), nil), nil)
+	withoutScore, withoutGrade := analyzer.CalculateHeaderScore(
+		analyzer.GenerateHeaderAnalysis(message(nil), nil), nil)
+	if withScore-withoutScore != 5 {
+		t.Errorf("missing Reply-To costs %d points, want 5", withScore-withoutScore)
+	}
+	if withoutGrade != withGrade {
+		t.Errorf("missing Reply-To lowers the grade from %c to %c", withGrade, withoutGrade)
+	}
+}
