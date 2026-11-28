@@ -21,6 +21,8 @@
         spamScore?: number;
         /** rspamd symbol to the anchor of the check showing its advice. */
         adviceAnchors?: Record<string, AdviceAnchor>;
+        /** SpamAssassin rule to the anchor of the check showing its advice. */
+        spamassassinAdviceAnchors?: Record<string, AdviceAnchor>;
         status?: SectionStatus;
         open?: boolean;
     }
@@ -32,6 +34,7 @@
         spamGrade,
         spamScore,
         adviceAnchors,
+        spamassassinAdviceAnchors,
         status,
         open = true,
     }: Props = $props();
@@ -50,7 +53,7 @@
          section's own, rather than stopping at the margins like those inside a filter. -->
     <div class="list-group list-group-flush">
         {#if spamassassin}
-            <SpamAssassinCard {spamassassin} />
+            <SpamAssassinCard {spamassassin} adviceAnchors={spamassassinAdviceAnchors} />
         {/if}
         {#if rspamd}
             <RspamdCard {rspamd} {adviceAnchors} />

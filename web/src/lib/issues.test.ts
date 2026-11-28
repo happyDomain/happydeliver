@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ContentAnalysis, HeaderAnalysis, Issue } from "#lib/api/types.gen.js";
+import type { ContentAnalysis, DnsResults, HeaderAnalysis, Issue } from "#lib/api/types.gen.js";
 import {
     adviceAnchorsBySymbol,
     attachmentAnchor,
@@ -10,6 +10,7 @@ import {
     groupByChange,
     groupIssuesByCategory,
     isActionable,
+    reverseDnsAdviceAnchors,
     issueLabel,
     issueObserver,
     listed,
@@ -37,6 +38,31 @@ describe("adviceAnchorsBySymbol", () => {
 
         expect(anchors).toEqual({
             ZERO_FONT: { id: contentAnchor("markup"), section: "Content Analysis" },
+        });
+    });
+
+    it("points a reverse DNS rule at the check explaining it", () => {
+        const headers = {
+            has_mime_structure: true,
+            issues: {
+                received_chain: [
+                    issue({ type: "ptr_unresolved_at_receipt", corroborated_by: ["RDNS_NONE"] }),
+                ],
+            },
+        } as HeaderAnalysis;
+        const dns = {
+            issues: {
+                fcrdns: [issue({ type: "fcrdns_mismatch", corroborated_by: ["RDNS_DNSFAIL"] })],
+            },
+        } as unknown as DnsResults;
+
+        expect(adviceAnchorsBySymbol(undefined, undefined, headers, dns)).toEqual({
+            RDNS_NONE: { id: "email-path", section: "Email Path" },
+            RDNS_DNSFAIL: { id: "dns-fcrdns", section: "DNS" },
+        });
+        expect(reverseDnsAdviceAnchors(headers, dns)).toEqual({
+            RDNS_NONE: { id: "email-path", section: "Email Path" },
+            RDNS_DNSFAIL: { id: "dns-fcrdns", section: "DNS" },
         });
     });
 

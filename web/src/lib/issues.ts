@@ -1,6 +1,7 @@
 import type {
     AttachmentAnalysis,
     ContentAnalysis,
+    DnsResults,
     HeaderAnalysis,
     Issue,
 } from "#lib/api/types.gen.js";
@@ -102,6 +103,8 @@ const issueLabels: Record<Issue["type"], string> = {
     fcrdns_mismatch: "Reverse DNS is not forward-confirmed",
     helo_ptr_mismatch: "HELO hostname differs from reverse DNS",
     helo_invalid: "HELO name is not a valid host name",
+    ptr_unresolved_at_receipt: "Reverse DNS failed when the message arrived",
+    ptr_changed_since_receipt: "Reverse DNS changed since the message arrived",
     domain_disposable: "Domain hands out disposable addresses",
     domain_free_provider: "Domain is a free mailbox provider",
     domain_lapsing: "Domain is being deleted",
@@ -397,14 +400,11 @@ export function adviceAnchorsBySymbol(
     content?: ContentAnalysis,
     attachments?: AttachmentAnalysis,
     headers?: HeaderAnalysis,
+    dns?: DnsResults,
 ): Record<string, AdviceAnchor> {
-    const anchors: Record<string, AdviceAnchor> = {};
-    const note = (issues: Issue[] | undefined, id: string, section: string) => {
-        for (const issue of issues ?? []) {
-            if (issue.symbol) anchors[issue.symbol] = { id, section };
-            for (const other of issue.corroborated_by ?? []) anchors[other] = { id, section };
-        }
-    };
+    const anchors: Record<string, AdviceAnchor> = reverseDnsAdviceAnchors(headers, dns);
+    const note = (issues: Issue[] | undefined, id: string, section: string) =>
+        noteAnchors(anchors, issues, id, section);
     const inContent = (issues: Issue[] | undefined, id: string) =>
         note(issues, id, "Content Analysis");
     const inAttachments = (issues: Issue[] | undefined, id: string) =>
@@ -429,5 +429,37 @@ export function adviceAnchorsBySymbol(
         inAttachments(attachment.issues, attachmentAnchor(index)),
     );
 
+    return anchors;
+}
+
+/** Records the anchor of each issue's own symbol and of those corroborating it. */
+function noteAnchors(
+    anchors: Record<string, AdviceAnchor>,
+    issues: Issue[] | undefined,
+    id: string,
+    section: string,
+) {
+    for (const issue of issues ?? []) {
+        if (issue.symbol) anchors[issue.symbol] = { id, section };
+        for (const other of issue.corroborated_by ?? []) anchors[other] = { id, section };
+    }
+}
+
+/**
+ * Reverse DNS rule (RDNS_NONE, RDNS_DNSFAIL) to the check explaining it: the Email Path when
+ * the receiving server had no name for an address that resolves now, the PTR or FCrDNS check
+ * when it still does not. The analyser names the rules on that issue's corroborated_by.
+ *
+ * Kept apart from the other anchors, as both SpamAssassin and rspamd name their rule
+ * RDNS_NONE: these are the only ones that hold for the rules of either filter.
+ */
+export function reverseDnsAdviceAnchors(
+    headers?: HeaderAnalysis,
+    dns?: DnsResults,
+): Record<string, AdviceAnchor> {
+    const anchors: Record<string, AdviceAnchor> = {};
+    noteAnchors(anchors, dns?.issues?.fcrdns, "dns-fcrdns", "DNS");
+    noteAnchors(anchors, dns?.issues?.ptr, "dns-ptr", "DNS");
+    noteAnchors(anchors, headers?.issues?.received_chain, "email-path", "Email Path");
     return anchors;
 }

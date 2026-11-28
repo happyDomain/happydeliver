@@ -6,7 +6,7 @@
 
     import { getReport, getTest, reanalyzeReport } from "#lib/api/index.js";
     import type { Report, Test } from "#lib/api/types.gen.js";
-    import { adviceAnchorsBySymbol } from "#lib/issues.js";
+    import { adviceAnchorsBySymbol, reverseDnsAdviceAnchors } from "#lib/issues.js";
     import { revealHash, revealOnNavigation } from "#lib/reveal.js";
     import { sectionStatuses, type SectionKey } from "#lib/sections.js";
     import {
@@ -354,7 +354,10 @@
             {#if report.header_analysis?.received_chain && report.header_analysis.received_chain.length > 0}
                 <div class="row mb-4" id="received-chain">
                     <div class="col-12">
-                        <EmailPathCard receivedChain={report.header_analysis.received_chain} />
+                        <EmailPathCard
+                            receivedChain={report.header_analysis.received_chain}
+                            issues={report.header_analysis.issues?.received_chain}
+                        />
                     </div>
                 </div>
             {/if}
@@ -458,6 +461,11 @@
                                 report.content_analysis,
                                 report.attachment_analysis,
                                 report.header_analysis,
+                                report.dns_results,
+                            )}
+                            spamassassinAdviceAnchors={reverseDnsAdviceAnchors(
+                                report.header_analysis,
+                                report.dns_results,
                             )}
                             status={statuses.spam}
                             open={opens("spam")}

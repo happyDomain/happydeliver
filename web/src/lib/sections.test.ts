@@ -143,6 +143,20 @@ describe("sectionIssues", () => {
             "unreachable_link",
         ]);
     });
+
+    it("leaves the issues of the email path out of the headers section", () => {
+        const r = report({
+            header_analysis: {
+                has_mime_structure: true,
+                issues: {
+                    headers: [analyserIssue("missing_header")],
+                    received_chain: [analyserIssue("ptr_unresolved_at_receipt")],
+                },
+            } as Report["header_analysis"],
+        });
+
+        expect(sectionIssues(r, "headers").map((i) => i.type)).toEqual(["missing_header"]);
+    });
 });
 
 describe("sectionStatus", () => {

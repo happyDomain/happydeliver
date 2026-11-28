@@ -124,7 +124,10 @@ export function sectionIssues(report: Report, key: SectionKey): Issue[] {
                 ...(report.domain_reputation?.issues?.sources ?? []),
             ];
         case "headers":
-            return flatten(report.header_analysis?.issues);
+            // The issues of the path are the Email Path card's to show, which is no section.
+            return Object.entries(report.header_analysis?.issues ?? {})
+                .filter(([check]) => check !== "received_chain")
+                .flatMap(([, issues]) => issues ?? []);
         case "content":
             return contentIssues(report.content_analysis);
         case "attachments":

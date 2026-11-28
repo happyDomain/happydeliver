@@ -1,14 +1,32 @@
 <script lang="ts">
-    import type { ReceivedHop } from "#lib/api/types.gen.js";
+    import type { Issue, ReceivedHop } from "#lib/api/types.gen.js";
+    import { sameDomain } from "#lib/authentication.js";
+    import { compareBySeverity } from "#lib/issues.js";
+    import { sectionStatus } from "#lib/sections.js";
+    import IssueNote from "./IssueNote.svelte";
     import ReportSection from "./ReportSection.svelte";
 
     interface Props {
         receivedChain: ReceivedHop[];
-        /** The path is context, not a grade: folded unless asked otherwise. */
+        /** What the analyser found about the path, each located at the address of its hop. */
+        issues?: Issue[];
+        /** The path is context, not a grade: folded unless asked otherwise, or something is to fix. */
         open?: boolean;
     }
 
-    let { receivedChain, open = false }: Props = $props();
+    let { receivedChain, issues = [], open = false }: Props = $props();
+
+    const sortedIssues = $derived([...issues].sort(compareBySeverity));
+
+    // The name the receiving server wrote when the message arrived, when it is not the one
+    // resolved for the report: what a filter reading the header saw instead.
+    function reverseAtReceiptDiffers(hop: ReceivedHop): boolean {
+        return !!hop.reverse_at_receipt && !sameDomain(hop.reverse_at_receipt, hop.reverse);
+    }
+
+    function hopHasIssue(hop: ReceivedHop): boolean {
+        return !!hop.ip && issues.some((issue) => issue.location === hop.ip);
+    }
 
     // Hops above the inbound one are the recipient's own. -1 when the backend
     // flagged none, which marks nothing.
@@ -68,15 +86,32 @@
         timeStyle: "medium",
     });
 
-    const pathStatus = $derived({
-        label: `${receivedChain.length} hop${receivedChain.length > 1 ? "s" : ""}, ${encrypted} with TLS`,
-        tone: "muted" as const,
-        needsAttention: false,
-    });
+    const pathStatus = $derived(
+        issues.length > 0
+            ? sectionStatus(issues)
+            : {
+                  label: `${receivedChain.length} hop${receivedChain.length > 1 ? "s" : ""}, ${encrypted} with TLS`,
+                  tone: "muted" as const,
+                  needsAttention: false,
+              },
+    );
 </script>
 
 {#if receivedChain && receivedChain.length > 0}
-    <ReportSection id="email-path" title="Email Path" icon="pin-map" status={pathStatus} {open}>
+    <ReportSection
+        id="email-path"
+        title="Email Path"
+        icon="pin-map"
+        status={pathStatus}
+        open={open || pathStatus.needsAttention}
+    >
+        {#if sortedIssues.length > 0}
+            <div class="card-body pb-0">
+                {#each sortedIssues as issue, i (i)}
+                    <IssueNote {issue} />
+                {/each}
+            </div>
+        {/if}
         <ol class="hops">
             {#each hops as { hop, index }, n (index)}
                 {@const last = n === hops.length - 1}
@@ -124,6 +159,19 @@
                                     ><span class="label">helo</span>
                                     <span class="font-monospace">{hop.from}</span></span
                                 >
+                            {/if}
+                            {#if reverseAtReceiptDiffers(hop)}
+                                {@const flagged = hopHasIssue(hop)}
+                                <span
+                                    class={[flagged && "text-warning-emphasis"]}
+                                    title="The reverse DNS name the receiving server wrote when the message arrived"
+                                >
+                                    {#if flagged}<i
+                                            class="bi bi-exclamation-triangle-fill me-1"
+                                            aria-hidden="true"
+                                        ></i>{/if}<span class="label">rDNS at receipt</span>
+                                    <span class="font-monospace">{hop.reverse_at_receipt}</span>
+                                </span>
                             {/if}
                             {#if hop.with}
                                 <span><span class="label">via</span> <code>{hop.with}</code></span>

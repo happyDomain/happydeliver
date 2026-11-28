@@ -1,6 +1,7 @@
 <script lang="ts">
     import type { SpamAssassinResult, SpamTestDetail } from "#lib/api/types.gen.js";
     import { spamFilterSites } from "#lib/docs.js";
+    import type { AdviceAnchor } from "#lib/issues.js";
     import { formatRuleScore, inReportOrder } from "#lib/spam.js";
     import CheckCard from "./CheckCard.svelte";
     import SpamRuleList from "./SpamRuleList.svelte";
@@ -8,9 +9,11 @@
 
     interface Props {
         spamassassin: SpamAssassinResult;
+        /** Rule to the anchor of the check showing its advice. */
+        adviceAnchors?: Record<string, AdviceAnchor>;
     }
 
-    let { spamassassin }: Props = $props();
+    let { spamassassin, adviceAnchors }: Props = $props();
 
     // One list, in the order SpamAssassin reports them: it keeps the rules about the same
     // thing together, so a +0.1 for DKIM_SIGNED reads beside the -0.1 for DKIM_VALID that
@@ -81,7 +84,7 @@
             open={rulesStatus !== "pass"}
         >
             <div class="card-body">
-                <SpamRuleList rules={tests} />
+                <SpamRuleList rules={tests} {adviceAnchors} />
             </div>
         </CheckCard>
     {:else if spamassassin.tests && spamassassin.tests.length > 0}
