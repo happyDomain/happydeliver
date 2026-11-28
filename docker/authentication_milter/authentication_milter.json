@@ -60,7 +60,11 @@
             "no_report" : 1
         },
 
-        "BIMI" : {},
+        "BIMI" : {
+            "bimi_options" : {
+                "cert_subdomain_is_valid" : 1
+            }
+        },
 
         "PTR" : {},
 
