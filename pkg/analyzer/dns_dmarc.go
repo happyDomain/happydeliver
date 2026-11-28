@@ -512,16 +512,16 @@ func (d *DNSAnalyzer) calculateDMARCScore(results *model.DNSResults) (int, []mod
 			"Remove pct= from the record."))
 	}
 
-	// A policy that does not exist, which rua= saved from being ignored: what
-	// p=none costs is already charged, and it does not say why.
+	// A policy that does not exist, which rua= saved from being ignored: on
+	// top of what p=none costs, the record itself is invalid.
 	if dmarc.Error != nil {
-		c.note(newIssue(model.IssueTypeDmarcInvalid, model.IssueSeverityMedium, domain,
+		c.deduct(25, newIssue(model.IssueTypeDmarcInvalid, model.IssueSeverityMedium, domain,
 			fmt.Sprintf("%s.", *dmarc.Error),
 			"Set p= and sp= to none, quarantine or reject."))
 	}
 
 	if dmarc.InvalidReportUris != nil && len(*dmarc.InvalidReportUris) > 0 {
-		c.note(newIssue(model.IssueTypeDmarcReportUriInvalid, model.IssueSeverityLow, domain,
+		c.deduct(10, newIssue(model.IssueTypeDmarcReportUriInvalid, model.IssueSeverityLow, domain,
 			fmt.Sprintf("Receivers cannot send reports to %s: it is not a valid reporting URI.", strings.Join(*dmarc.InvalidReportUris, ", ")),
 			"Write each address as a URI, such as rua=mailto:dmarc@example.com, and separate them with commas."))
 	}

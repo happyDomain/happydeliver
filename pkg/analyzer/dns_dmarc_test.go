@@ -463,8 +463,8 @@ func TestDMARCInvalidReportURIs(t *testing.T) {
 	}
 
 	score, issues := analyzer.calculateDMARCScore(&model.DNSResults{FromDomain: "example.com", DmarcRecord: rec})
-	if score != 105 {
-		t.Errorf("score = %d, want 105: the policy holds without reports", score)
+	if score != 95 {
+		t.Errorf("score = %d, want 95: the policy holds, but the record is invalid", score)
 	}
 	if len(issues) != 1 || issues[0].Type != model.IssueTypeDmarcReportUriInvalid {
 		t.Errorf("issues = %v, want dmarc_report_uri_invalid", issues)
@@ -507,7 +507,7 @@ func TestDMARCUnknownPolicy(t *testing.T) {
 			record:     "v=DMARC1; p=rejet; rua=mailto:dmarc@example.com",
 			valid:      true,
 			policy:     "none",
-			score:      55,
+			score:      30,
 			issues:     []model.IssueType{model.IssueTypeDmarcPolicyNone, model.IssueTypeDmarcInvalid},
 			wantInText: "treat the record as p=none",
 		},
@@ -516,7 +516,7 @@ func TestDMARCUnknownPolicy(t *testing.T) {
 			record:     "v=DMARC1; p=reject; sp=foo; rua=mailto:dmarc@example.com",
 			valid:      true,
 			policy:     "none",
-			score:      55,
+			score:      30,
 			issues:     []model.IssueType{model.IssueTypeDmarcPolicyNone, model.IssueTypeDmarcInvalid},
 			wantInText: "sp=foo is not a DMARC policy",
 		},

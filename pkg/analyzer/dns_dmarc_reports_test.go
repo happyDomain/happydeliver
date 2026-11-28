@@ -85,8 +85,8 @@ func TestDMARCReportDestinations(t *testing.T) {
 	if hasIssue(issues, model.IssueTypeDmarcReportUriInvalid) == nil || hasIssue(issues, model.IssueTypeDmarcReportUnauthorized) == nil || hasIssue(issues, model.IssueTypeDmarcNoRua) != nil {
 		t.Errorf("issues = %v", issueTypes(issues))
 	}
-	if score != 105-5 {
-		t.Errorf("score = %d, want %d: only the unauthorized destination costs", score, 105-5)
+	if score != 105-5-10 {
+		t.Errorf("score = %d, want %d: the unauthorized destination and the invalid URI cost", score, 105-5-10)
 	}
 }
 
