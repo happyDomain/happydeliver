@@ -95,7 +95,7 @@
                           href: "#authentication-details",
                           label: "Authentication",
                           status: statuses.authentication,
-                          grade: summary.authentication_grade,
+                          grade: summary.authentication_grade || "N/A",
                           score: summary.authentication_score,
                           unavailable: authenticationUnavailable,
                           tooltipTitle: noAuthResultsTitle(source),

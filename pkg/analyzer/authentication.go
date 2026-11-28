@@ -200,6 +200,30 @@ func (a *AuthenticationAnalyzer) hasRequiredResults(results *model.Authenticatio
 		results.Dmarc != nil
 }
 
+// unevaluatedMechanisms lists the mechanisms the score requires that no
+// receiver reported a verdict for. An SPF verdict on the HELO identity alone
+// counts: the receiver did check SPF.
+func (a *AuthenticationAnalyzer) unevaluatedMechanisms(results *model.AuthenticationResults) (missing []string) {
+	if results.Spf == nil && results.SpfHelo == nil {
+		missing = append(missing, "SPF")
+	}
+	if results.Dkim == nil || len(*results.Dkim) == 0 {
+		missing = append(missing, "DKIM")
+	}
+	if results.Dmarc == nil {
+		missing = append(missing, "DMARC")
+	}
+	return
+}
+
+// Ungraded tells whether the authentication grade of a message from source
+// must stay empty though some verdicts were reported: an uploaded file whose
+// receiver left out a required mechanism cannot be judged on it, the score
+// then only adds up what was reported.
+func (a *AuthenticationAnalyzer) Ungraded(results *model.AuthenticationResults, source model.ReportSource) bool {
+	return results != nil && source == model.ReportSourceUploaded && len(a.unevaluatedMechanisms(results)) > 0
+}
+
 // CalculateAuthenticationScore calculates the authentication score from auth results
 // Returns a score from 0-100 where higher is better, and an empty grade when no
 // receiver reported any of the required mechanisms: the category did not run,

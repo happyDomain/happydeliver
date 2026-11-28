@@ -159,15 +159,34 @@ func TestAuthenticationIssuesWithoutVerdicts(t *testing.T) {
 	}
 }
 
+// An uploaded file whose receiver left out a required verdict is not graded:
+// one note says why and carries the points it costs, the check none.
 func TestAuthenticationIssuesOfAMissingVerdict(t *testing.T) {
 	a := NewAuthenticationAnalyzer("")
-	results := &model.AuthenticationResults{Spf: verdict(model.AuthResultResultPass)}
+	results := &model.AuthenticationResults{Spf: verdict(model.AuthResultResultPass), Dmarc: verdict(model.AuthResultResultPass)}
 
 	a.ReportIssues(results, nil, model.ReportSourceUploaded)
 
-	dkim := *results.Issues.Dkim
-	if len(dkim) != 1 || dkim[0].Type != model.IssueTypeAuthUnevaluated || *dkim[0].Penalty != 30 {
-		t.Errorf("DKIM issues = %v, want auth_unevaluated costing all 30 points", dkim)
+	if dkim := *results.Issues.Dkim; len(dkim) != 0 {
+		t.Errorf("DKIM issues = %v, want none: the note says why", dkim)
+	}
+	details := results.Issues.Details
+	if details == nil || len(*details) != 1 || (*details)[0].Type != model.IssueTypeAuthUnevaluated || *(*details)[0].Penalty != 30 || (*details)[0].Severity != model.IssueSeverityMedium {
+		t.Errorf("details = %v, want one medium auth_unevaluated costing all 30 points", details)
+	}
+	if !a.Ungraded(results, model.ReportSourceUploaded) {
+		t.Error("Ungraded = false, want true for an uploaded file without a DKIM verdict")
+	}
+
+	// Delivered here, the missing verdict is this instance's doing: graded,
+	// and the check says so.
+	received := &model.AuthenticationResults{Spf: verdict(model.AuthResultResultPass), Dmarc: verdict(model.AuthResultResultPass)}
+	a.ReportIssues(received, nil, model.ReportSourceReceived)
+	if dkim := *received.Issues.Dkim; len(dkim) != 1 || dkim[0].Type != model.IssueTypeAuthUnevaluated || *dkim[0].Penalty != 30 {
+		t.Errorf("received DKIM issues = %v, want auth_unevaluated costing all 30 points", dkim)
+	}
+	if received.Issues.Details != nil || a.Ungraded(received, model.ReportSourceReceived) {
+		t.Error("a received message missing a verdict must stay graded")
 	}
 }
 

@@ -190,12 +190,13 @@
     {/if}
 {/snippet}
 
-<!-- No Authentication-Results header: the score is not the sender's, so it shows as N/A. -->
+<!-- No Authentication-Results header: the score is not the sender's, so it shows as N/A. An
+     uploaded file missing a required verdict keeps its partial score, but no grade either. -->
 <ReportSection
     id="authentication-details"
     title="Authentication"
     icon="shield-check"
-    grade={authenticationGrade}
+    grade={authenticationGrade || "N/A"}
     score={authenticationScore}
     unavailable={allRequiredMissing}
     {status}

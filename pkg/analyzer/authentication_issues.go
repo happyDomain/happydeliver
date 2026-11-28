@@ -90,6 +90,18 @@ func (a *AuthenticationAnalyzer) ReportIssues(results *model.AuthenticationResul
 		dns = &model.DNSResults{}
 	}
 
+	// The points the missing verdicts cost are still charged, to the note
+	// saying why they leave the grade out rather than to each check
+	if missing := a.unevaluatedMechanisms(results); uploaded && len(missing) > 0 {
+		// A missing verdict scores nothing: its whole weight is lost
+		weights := map[string]int{"SPF": authWeightSPF, "DKIM": authWeightDKIM, "DMARC": authWeightDMARC}
+		lost := 0
+		for _, mechanism := range missing {
+			lost += weights[mechanism]
+		}
+		issues.Details = chargedIssues(lost, 100, ungradedIssue(missing))
+	}
+
 	issues.Spf = chargedIssues(100-a.calculateSPFScore(results), authWeightSPF, spfVerdictIssues(results, dns, uploaded)...)
 	issues.Dkim = chargedIssues(100-a.calculateDKIMScore(results), authWeightDKIM, dkimVerdictIssues(results, dns, uploaded)...)
 	issues.Dmarc = chargedIssues(100-a.calculateDMARCScore(results), authWeightDMARC, dmarcVerdictIssues(results, dns, uploaded)...)
@@ -126,17 +138,27 @@ func (a *AuthenticationAnalyzer) ReportIssues(results *model.AuthenticationResul
 	}
 }
 
-// unevaluatedIssue says that the receiver reported no verdict for a
-// mechanism the score requires, which counts as missing.
-func unevaluatedIssue(mechanism string, uploaded bool) model.Issue {
+// unevaluatedIssues says that the receiver reported no verdict for a
+// mechanism the score requires, which counts as missing. An uploaded file
+// gets none: its grade is not computed, and ungradedIssue says why once.
+func unevaluatedIssues(mechanism string, uploaded bool) []model.Issue {
 	if uploaded {
-		return newIssue(model.IssueTypeAuthUnevaluated, model.IssueSeverityMedium, mechanism,
-			fmt.Sprintf("The server that received the uploaded message recorded no %s verdict, so it counts as missing in the grade even if your setup is correct.", mechanism),
-			"Send the message to a test address instead of uploading it to have every mechanism checked.")
+		return nil
 	}
-	return newIssue(model.IssueTypeAuthUnevaluated, model.IssueSeverityInfo, mechanism,
+	return []model.Issue{newIssue(model.IssueTypeAuthUnevaluated, model.IssueSeverityInfo, mechanism,
 		fmt.Sprintf("This instance reported no %s verdict for the message, which is a server-side configuration issue, not a problem with your email.", mechanism),
-		"Contact the administrator of this instance.")
+		"Contact the administrator of this instance.")}
+}
+
+// ungradedIssue says why an uploaded file whose receiver left out some of
+// the required verdicts gets no authentication grade: what is missing may
+// as well have passed or failed. It is as severe as an upload with no verdict
+// at all: sending the message to a test address is the only way to a grade.
+func ungradedIssue(missing []string) model.Issue {
+	what := strings.Join(missing, " nor ")
+	return newIssue(model.IssueTypeAuthUnevaluated, model.IssueSeverityMedium, strings.Join(missing, ", "),
+		fmt.Sprintf("The server that received the uploaded message recorded no %s verdict, so the authentication grade is not computed: the score only adds up what was reported.", what),
+		"Send the message to a test address instead of uploading it to have every mechanism checked.")
 }
 
 // envelopeDomain is the domain SPF was checked for.
@@ -160,7 +182,7 @@ func spfVerdictIssues(results *model.AuthenticationResults, dns *model.DNSResult
 			return []model.Issue{newIssue(model.IssueTypeAuthUnevaluated, model.IssueSeverityInfo, "SPF",
 				"The receiver only checked the HELO identity, so it reported no verdict for the envelope sender.", "")}
 		}
-		return []model.Issue{unevaluatedIssue("SPF", uploaded)}
+		return unevaluatedIssues("SPF", uploaded)
 	}
 
 	domain := envelopeDomain(spf, dns)
@@ -202,7 +224,7 @@ func spfVerdictIssues(results *model.AuthenticationResults, dns *model.DNSResult
 
 func dkimVerdictIssues(results *model.AuthenticationResults, dns *model.DNSResults, uploaded bool) []model.Issue {
 	if results.Dkim == nil || len(*results.Dkim) == 0 {
-		return []model.Issue{unevaluatedIssue("DKIM", uploaded)}
+		return unevaluatedIssues("DKIM", uploaded)
 	}
 
 	// One passing signature is all DMARC needs, so a failing one next to it
@@ -274,7 +296,7 @@ func dkimVerdictIssues(results *model.AuthenticationResults, dns *model.DNSResul
 func dmarcVerdictIssues(results *model.AuthenticationResults, dns *model.DNSResults, uploaded bool) []model.Issue {
 	dmarc := results.Dmarc
 	if dmarc == nil {
-		return []model.Issue{unevaluatedIssue("DMARC", uploaded)}
+		return unevaluatedIssues("DMARC", uploaded)
 	}
 	domain := dns.FromDomain
 	if domain == "" {
