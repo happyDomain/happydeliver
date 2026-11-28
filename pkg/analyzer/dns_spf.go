@@ -811,7 +811,8 @@ func (d *DNSAnalyzer) calculateSPFScore(results *model.DNSResults) (int, []model
 		if r.Error != nil {
 			reason = ": " + *r.Error
 		}
-		c.note(newIssue(model.IssueTypeSpfIncludeInvalid, model.IssueSeverityHigh, included,
+		// The whole record then fails to evaluate, as an invalid one does.
+		c.cap(25, newIssue(model.IssueTypeSpfIncludeInvalid, model.IssueSeverityHigh, included,
 			fmt.Sprintf("The SPF record included from %s cannot be evaluated%s. Receivers that cannot follow an include: treat the whole record as a permanent error.", included, reason),
 			fmt.Sprintf("Fix the record of %s, or remove the include: pointing to it.", included)))
 	}

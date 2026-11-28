@@ -50,11 +50,13 @@ func TestSPFVoidLookups(t *testing.T) {
 			wantScore: 100,
 		},
 		{
+			// The include fails to evaluate: the record is capped as an
+			// invalid one, on top of the void lookup it counts
 			name:      "one dangling include",
 			txt:       map[string][]string{"example.com": {"v=spf1 include:gone.example.net -all"}},
 			wantVoids: 1,
 			wantSev:   model.IssueSeverityMedium,
-			wantScore: 100,
+			wantScore: 25,
 		},
 		{
 			name: "three voids across includes",
