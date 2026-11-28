@@ -381,7 +381,11 @@
                     highlight: { color: "good", bold: true },
                     link: "#dns-bimi",
                 });
-                if (bimiResult?.details && bimiResult.details.indexOf("declined") == 0) {
+                // Without a verdict, a record with neither logo nor certificate is a declination
+                const declined = bimiResult
+                    ? bimiResult.details?.indexOf("declined") == 0
+                    : !bimiRecord.logo_url && !bimiRecord.vmc_url;
+                if (declined) {
                     segments.push({ text: " declined to participate" });
                 } else if (bimiResult?.result === "fail") {
                     segments.push({ text: " but " });
@@ -394,9 +398,8 @@
                     segments.push({ text: " for brand indicator display" });
                 }
             } else if (
-                bimiResult &&
-                bimiResult.details &&
-                bimiResult.details.indexOf("(No BIMI records found)") >= 0
+                (bimiRecord && !bimiRecord.record) ||
+                (bimiResult?.details && bimiResult.details.indexOf("(No BIMI records found)") >= 0)
             ) {
                 segments.push({ text: ". Your domain has no " });
                 segments.push({
@@ -409,7 +412,7 @@
                     text: "add a record to decline participation",
                     highlight: { bold: true },
                 });
-            } else if (bimiResult || bimiRecord) {
+            } else if (bimiResult || bimiRecord?.record) {
                 segments.push({ text: ". Your domain has " });
                 segments.push({
                     text: "BIMI configured with issues",
