@@ -274,6 +274,23 @@
     {:else if report}
         <!-- Results State -->
         <div class="fade-in">
+            {#if report.parent_id}
+                <!-- This message was attached to another one, and analyzed on its own. -->
+                <div class="alert alert-info d-flex align-items-center flex-wrap gap-2 mb-4">
+                    <i class="bi bi-paperclip"></i>
+                    <span class="flex-grow-1">
+                        This message was attached to another one, and analyzed on its own as an
+                        uploaded file.
+                    </span>
+                    <a
+                        href={resolve("/test/[test]", { test: report.parent_id })}
+                        class="btn btn-sm btn-outline-primary"
+                    >
+                        <i class="bi bi-arrow-left me-1"></i>
+                        Back to the message that attached it
+                    </a>
+                </div>
+            {/if}
             <!-- Score Header -->
             <div class="row mb-4" id="score">
                 <div class="col-12">

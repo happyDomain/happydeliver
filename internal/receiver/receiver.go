@@ -91,9 +91,16 @@ func (r *EmailReceiver) ProcessEmailBytes(rawEmail []byte, recipientEmail string
 
 	log.Printf("Analyzing email for test %s", testID)
 
-	// Analyze the email using the shared analyzer
-	result, err := r.analyzer.AnalyzeEmailBytes(rawEmail, testID, analyzer.AnalysisOptions{
+	// Analyze the email using the shared analyzer, and each message it
+	// attaches on its own. Those reports are stored first, so the email's
+	// report never links to one not stored yet.
+	result, err := r.analyzer.AnalyzeEmailWithAttached(rawEmail, testID, analyzer.AnalysisOptions{
 		Source: model.ReportSourceReceived,
+	}, func(string) uuid.UUID {
+		return uuid.New()
+	}, func(id uuid.UUID, raw, reportJSON []byte) error {
+		_, err := r.storage.CreateReport(id, raw, reportJSON, &testID)
+		return err
 	})
 	if err != nil {
 		return fmt.Errorf("failed to analyze email: %w", err)
@@ -119,7 +126,7 @@ func (r *EmailReceiver) ProcessEmailBytes(rawEmail []byte, recipientEmail string
 	}
 
 	// Store the report
-	if _, err := r.storage.CreateReport(testID, rawEmail, reportJSON); err != nil {
+	if _, err := r.storage.CreateReport(testID, rawEmail, reportJSON, nil); err != nil {
 		return fmt.Errorf("failed to store report: %w", err)
 	}
 

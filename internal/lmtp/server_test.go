@@ -54,7 +54,7 @@ type mockStorage struct {
 	createdEmails [][]byte
 }
 
-func (m *mockStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte) (*storage.Report, error) {
+func (m *mockStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte, parentID *uuid.UUID) (*storage.Report, error) {
 	m.createdEmails = append(m.createdEmails, rawEmail)
 	return &storage.Report{TestID: testID, RawEmail: rawEmail, ReportJSON: reportJSON}, nil
 }

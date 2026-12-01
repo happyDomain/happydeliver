@@ -30,11 +30,12 @@ import (
 
 // Report represents the analysis report for a test
 type Report struct {
-	ID         uuid.UUID `gorm:"type:uuid;primaryKey"`
-	TestID     uuid.UUID `gorm:"type:uuid;uniqueIndex;not null"` // The test ID extracted from email address
-	RawEmail   []byte    `gorm:"type:bytea;not null"`            // Full raw email with headers
-	ReportJSON []byte    `gorm:"type:bytea;not null"`            // JSON-encoded report data
-	CreatedAt  time.Time `gorm:"not null"`
+	ID         uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	TestID     uuid.UUID  `gorm:"type:uuid;uniqueIndex;not null"` // The test ID extracted from email address
+	RawEmail   []byte     `gorm:"type:bytea;not null"`            // Full raw email with headers
+	ReportJSON []byte     `gorm:"type:bytea;not null"`            // JSON-encoded report data
+	ParentID   *uuid.UUID `gorm:"type:uuid;index"`                // Test ID of the report whose message attached this one, if any
+	CreatedAt  time.Time  `gorm:"not null"`
 }
 
 // BeforeCreate is a GORM hook that generates a UUID before creating a report

@@ -164,6 +164,13 @@ components:
             indicate a misconfiguration of this instance. Absent on reports generated before
             this field existed, which are all `received`.
           example: "received"
+        parent_id:
+          type: string
+          pattern: '^[a-z0-9-]+$'
+          description: >
+            Test ID of the report whose message carried this one as an attachment
+            (message/rfc822). Absent on a report of a message that was sent or uploaded
+            on its own.
         authserv_id:
           type: string
           description: >
@@ -676,6 +683,32 @@ components:
           items:
             $ref: '#/components/schemas/Issue'
           description: Issues found in this attachment
+        attached_report:
+          $ref: '#/components/schemas/AttachedReport'
+
+    AttachedReport:
+      type: object
+      description: >-
+        The report of a message attached to the analyzed one (message/rfc822),
+        analyzed on its own as if it had been uploaded. Only the messages the
+        analyzed one attaches directly are analyzed, not the ones they attach.
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z0-9-]+$'
+          description: Test ID of the attached message's report (base32-encoded with hyphens)
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Overall score of the attached message
+          example: 72
+        grade:
+          type: string
+          description: Overall grade of the attached message
+          example: "B"
 
     ScanResult:
       type: object

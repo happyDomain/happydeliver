@@ -43,7 +43,10 @@ var (
 // Storage interface defines operations for persisting and retrieving data
 type Storage interface {
 	// Report operations
-	CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte) (*Report, error)
+	// CreateReport stores a report. parentID is the test ID of the report
+	// whose message attached this one, nil for a message sent or uploaded on
+	// its own; such a report is left out of ListReportSummaries.
+	CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte, parentID *uuid.UUID) (*Report, error)
 	GetReport(testID uuid.UUID) (reportJSON []byte, rawEmail []byte, err error)
 	ReportExists(testID uuid.UUID) (bool, error)
 	UpdateReport(testID uuid.UUID, reportJSON []byte) error
@@ -86,11 +89,12 @@ func NewStorage(dbType, dsn string) (Storage, error) {
 }
 
 // CreateReport creates a new report for a test
-func (s *DBStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte) (*Report, error) {
+func (s *DBStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte, parentID *uuid.UUID) (*Report, error) {
 	dbReport := &Report{
 		TestID:     testID,
 		RawEmail:   rawEmail,
 		ReportJSON: reportJSON,
+		ParentID:   parentID,
 	}
 
 	if err := s.db.Create(dbReport).Error; err != nil {
@@ -156,7 +160,9 @@ type reportSummaryRow struct {
 // ListReportSummaries returns a paginated list of lightweight report summaries
 func (s *DBStorage) ListReportSummaries(offset, limit int) ([]model.TestSummary, int64, error) {
 	var total int64
-	if err := s.db.Model(&Report{}).Count(&total).Error; err != nil {
+	// The reports of attached messages are reached from the report of the
+	// message that attaches them, not listed on their own.
+	if err := s.db.Model(&Report{}).Where("parent_id IS NULL").Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("failed to count reports: %w", err)
 	}
 
@@ -187,6 +193,7 @@ func (s *DBStorage) ListReportSummaries(offset, limit int) ([]model.TestSummary,
 	var rows []reportSummaryRow
 	err := s.db.Model(&Report{}).
 		Select(selectExpr).
+		Where("parent_id IS NULL").
 		Order("created_at DESC").
 		Offset(offset).
 		Limit(limit).

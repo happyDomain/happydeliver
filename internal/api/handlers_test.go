@@ -57,6 +57,8 @@ const sampleEML = "From: sender@example.net\r\n" +
 type fakeStorage struct {
 	reports    map[uuid.UUID][]byte
 	rawEmails  map[uuid.UUID][]byte
+	parents    map[uuid.UUID]*uuid.UUID
+	updated    []uuid.UUID
 	createErr  error
 	updateErr  error
 	lastCreate uuid.UUID
@@ -66,16 +68,18 @@ func newFakeStorage() *fakeStorage {
 	return &fakeStorage{
 		reports:   map[uuid.UUID][]byte{},
 		rawEmails: map[uuid.UUID][]byte{},
+		parents:   map[uuid.UUID]*uuid.UUID{},
 	}
 }
 
-func (f *fakeStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte) (*storage.Report, error) {
+func (f *fakeStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte, parentID *uuid.UUID) (*storage.Report, error) {
 	if f.createErr != nil {
 		return nil, f.createErr
 	}
 	f.lastCreate = testID
 	f.reports[testID] = reportJSON
 	f.rawEmails[testID] = rawEmail
+	f.parents[testID] = parentID
 	return &storage.Report{TestID: testID, RawEmail: rawEmail, ReportJSON: reportJSON}, nil
 }
 
@@ -97,6 +101,7 @@ func (f *fakeStorage) UpdateReport(testID uuid.UUID, reportJSON []byte) error {
 		return f.updateErr
 	}
 	f.reports[testID] = reportJSON
+	f.updated = append(f.updated, testID)
 	return nil
 }
 
@@ -113,6 +118,11 @@ type fakeAnalyzer struct {
 	lastSource model.ReportSource
 	lastRaw    []byte
 	err        error
+
+	// attached are the SHA-256 of the messages the analyzed email is taken to attach;
+	// attachedIDs records the test ID each was reported under, by SHA-256.
+	attached    []string
+	attachedIDs map[string]uuid.UUID
 
 	lastBIMIDomain    string
 	lastBIMISelector  string
@@ -132,6 +142,46 @@ func (f *fakeAnalyzer) AnalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, sour
 		"grade":   "B",
 		"source":  source,
 	})
+}
+
+func (f *fakeAnalyzer) AnalyzeEmailWithAttached(rawEmail []byte, testID uuid.UUID, source model.ReportSource, idFor func(string) uuid.UUID, save func(uuid.UUID, []byte, []byte) error) ([]byte, error) {
+	f.attachedIDs = map[string]uuid.UUID{}
+	var checks []map[string]any
+	for _, sum := range f.attached {
+		id := idFor(sum)
+		child, err := json.Marshal(map[string]any{
+			"id":        "child",
+			"test_id":   "child",
+			"score":     70,
+			"grade":     "C",
+			"source":    model.ReportSourceUploaded,
+			"parent_id": utils.UUIDToBase32(testID),
+		})
+		if err != nil {
+			return nil, err
+		}
+		if err := save(id, []byte("attached "+sum), child); err != nil {
+			return nil, err
+		}
+		f.attachedIDs[sum] = id
+		checks = append(checks, map[string]any{
+			"sha256":          sum,
+			"size":            1,
+			"attached_report": map[string]any{"id": utils.UUIDToBase32(id), "score": 70, "grade": "C"},
+		})
+	}
+
+	report, err := f.AnalyzeEmailBytes(rawEmail, testID, source)
+	if err != nil || len(checks) == 0 {
+		return report, err
+	}
+
+	var decoded map[string]any
+	if err := json.Unmarshal(report, &decoded); err != nil {
+		return nil, err
+	}
+	decoded["attachment_analysis"] = map[string]any{"has_attachments": true, "attachments": checks}
+	return json.Marshal(decoded)
 }
 
 func (f *fakeAnalyzer) AnalyzeDomain(domain string) (*model.DNSResults, int, string) {
@@ -270,6 +320,33 @@ func TestUploadEml(t *testing.T) {
 		}
 	})
 
+	t.Run("stores the report of an attached message before its own", func(t *testing.T) {
+		handler, store, analyzer := newTestHandler(t, nil)
+		analyzer.attached = []string{"aa11"}
+
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = uploadRequest(t, "file", "message.eml", sampleEML)
+
+		handler.UploadEml(c)
+
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("Status = %d, expected %d: %s", rec.Code, http.StatusCreated, rec.Body.String())
+		}
+		if len(store.reports) != 2 {
+			t.Fatalf("Expected the upload and its attached message to be stored, got %d reports", len(store.reports))
+		}
+
+		parentID := store.lastCreate
+		childID := analyzer.attachedIDs["aa11"]
+		if store.parents[parentID] != nil {
+			t.Error("Expected the upload's report to have no parent")
+		}
+		if p := store.parents[childID]; p == nil || *p != parentID {
+			t.Errorf("Expected the attached report to be tied to %s, got %v", parentID, p)
+		}
+	})
+
 	t.Run("rejects a missing file", func(t *testing.T) {
 		handler, _, _ := newTestHandler(t, nil)
 
@@ -395,6 +472,71 @@ func TestReanalyzeReportKeepsSource(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReanalyzeReportAttachedMessages(t *testing.T) {
+	t.Run("reanalyzes the attached messages under their former IDs", func(t *testing.T) {
+		handler, store, analyzer := newTestHandler(t, nil)
+		analyzer.attached = []string{"aa11", "bb22"}
+
+		parentID := uuid.New()
+		childID := uuid.New()
+		store.reports[parentID] = []byte(`{"source":"uploaded","attachment_analysis":{"has_attachments":true,"attachments":[` +
+			`{"sha256":"aa11","size":1,"attached_report":{"id":"` + utils.UUIDToBase32(childID) + `"}}]}}`)
+		store.rawEmails[parentID] = []byte(sampleEML)
+		store.reports[childID] = []byte(`{"source":"uploaded"}`)
+		store.rawEmails[childID] = []byte("attached aa11")
+
+		base32ID := utils.UUIDToBase32(parentID)
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/report/%s/reanalyze", base32ID), nil)
+
+		handler.ReanalyzeReport(c, base32ID)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("Status = %d, expected 200: %s", rec.Code, rec.Body.String())
+		}
+		if analyzer.attachedIDs["aa11"] != childID {
+			t.Errorf("Attached message reported under %s, expected its former ID %s", analyzer.attachedIDs["aa11"], childID)
+		}
+		if !strings.Contains(string(store.reports[childID]), `"grade":"C"`) {
+			t.Errorf("Expected the attached report to be updated, got %s", store.reports[childID])
+		}
+		newID := analyzer.attachedIDs["bb22"]
+		if p := store.parents[newID]; p == nil || *p != parentID {
+			t.Errorf("Expected a newly attached message to be created under %s, got %v", parentID, p)
+		}
+	})
+
+	t.Run("an attached message keeps its parent and is not searched for attachments", func(t *testing.T) {
+		handler, store, analyzer := newTestHandler(t, nil)
+		analyzer.attached = []string{"cc33"}
+
+		childID := uuid.New()
+		store.reports[childID] = []byte(`{"source":"uploaded","parent_id":"parent-id"}`)
+		store.rawEmails[childID] = []byte(sampleEML)
+
+		base32ID := utils.UUIDToBase32(childID)
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/report/%s/reanalyze", base32ID), nil)
+
+		handler.ReanalyzeReport(c, base32ID)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("Status = %d, expected 200: %s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(string(store.reports[childID]), `"parent_id":"parent-id"`) {
+			t.Errorf("Expected the parent to be kept, got %s", store.reports[childID])
+		}
+		if analyzer.lastSource != model.ReportSourceUploaded {
+			t.Errorf("Reanalyzed with source %q, expected uploaded", analyzer.lastSource)
+		}
+		if len(store.reports) != 1 {
+			t.Errorf("Expected no report for the messages it attaches, got %d reports", len(store.reports))
+		}
+	})
 }
 
 // bimiRequest builds a JSON request for the /bimi endpoint.

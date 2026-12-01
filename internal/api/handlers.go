@@ -47,6 +47,10 @@ import (
 // This interface breaks the circular dependency with pkg/analyzer
 type EmailAnalyzer interface {
 	AnalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, source model.ReportSource) (reportJSON []byte, err error)
+	// AnalyzeEmailWithAttached analyzes as well each message the email attaches directly,
+	// under the test ID idFor names for it, and hands its report to save before returning
+	// the email's own.
+	AnalyzeEmailWithAttached(rawEmail []byte, testID uuid.UUID, source model.ReportSource, idFor func(sha256 string) uuid.UUID, save func(id uuid.UUID, rawEmail, reportJSON []byte) error) (reportJSON []byte, err error)
 	AnalyzeDomain(domain string) (dnsResults *model.DNSResults, score int, grade string)
 	CheckBlacklistIP(ip string) (checks []model.BlacklistCheck, whitelists []model.BlacklistCheck, issues []model.Issue, listedCount int, score int, grade string, err error)
 	CheckBIMI(domain, selector, localPart string) (bimiRecord *model.BIMIRecord, dmarcRecord *model.DMARCRecord, issues *model.DNSIssues)
@@ -111,6 +115,46 @@ func reportSource(reportJSON []byte) model.ReportSource {
 	return stored.Source
 }
 
+// storedRelations reads back from a stored report the test ID of the report whose message
+// attached it, if any, and the test IDs its attached messages were reported under, by the
+// SHA-256 of each.
+func storedRelations(reportJSON []byte) (parentID *string, attached map[string]uuid.UUID) {
+	var stored model.Report
+	if err := json.Unmarshal(reportJSON, &stored); err != nil {
+		return nil, nil
+	}
+
+	attached = map[string]uuid.UUID{}
+	if stored.AttachmentAnalysis != nil && stored.AttachmentAnalysis.Attachments != nil {
+		for _, check := range *stored.AttachmentAnalysis.Attachments {
+			if check.AttachedReport == nil {
+				continue
+			}
+			if id, err := utils.Base32ToUUID(check.AttachedReport.Id); err == nil {
+				attached[check.Sha256] = id
+			}
+		}
+	}
+
+	return stored.ParentId, attached
+}
+
+// withParent records in a report the test ID of the report whose message attached it.
+func withParent(reportJSON []byte, parentID string) ([]byte, error) {
+	var report map[string]json.RawMessage
+	if err := json.Unmarshal(reportJSON, &report); err != nil {
+		return nil, err
+	}
+
+	encoded, err := json.Marshal(parentID)
+	if err != nil {
+		return nil, err
+	}
+	report["parent_id"] = encoded
+
+	return json.Marshal(report)
+}
+
 // UploadEml analyzes an email message uploaded by the user
 // (POST /test/upload)
 func (h *APIHandler) UploadEml(c *gin.Context) {
@@ -159,7 +203,14 @@ func (h *APIHandler) UploadEml(c *gin.Context) {
 	// An upload gets its own test ID, exactly like an address handed out by CreateTest
 	testID := uuid.New()
 
-	reportJSON, err := h.analyzer.AnalyzeEmailBytes(rawEmail, testID, model.ReportSourceUploaded)
+	// The reports of the messages it attaches are stored first, so the upload's report never
+	// links to one not stored yet.
+	reportJSON, err := h.analyzer.AnalyzeEmailWithAttached(rawEmail, testID, model.ReportSourceUploaded, func(string) uuid.UUID {
+		return uuid.New()
+	}, func(id uuid.UUID, raw, childJSON []byte) error {
+		_, err := h.storage.CreateReport(id, raw, childJSON, &testID)
+		return err
+	})
 	if err != nil {
 		c.JSON(http.StatusBadRequest, model.Error{
 			Error:   "analysis_error",
@@ -169,7 +220,7 @@ func (h *APIHandler) UploadEml(c *gin.Context) {
 		return
 	}
 
-	if _, err := h.storage.CreateReport(testID, rawEmail, reportJSON); err != nil {
+	if _, err := h.storage.CreateReport(testID, rawEmail, reportJSON, nil); err != nil {
 		c.JSON(http.StatusInternalServerError, model.Error{
 			Error:   "internal_error",
 			Message: "Failed to store report",
@@ -336,7 +387,37 @@ func (h *APIHandler) ReanalyzeReport(c *gin.Context, id string) {
 	// Re-analyze the email using the current analyzer, keeping the provenance recorded when
 	// the report was first generated: reanalyzing an upload as a received message would
 	// discard the authserv-id detected in the file.
-	reportJSON, err := h.analyzer.AnalyzeEmailBytes(rawEmail, testUUID, reportSource(previousJSON))
+	source := reportSource(previousJSON)
+	parentID, attachedIDs := storedRelations(previousJSON)
+
+	var reportJSON []byte
+	if parentID != nil {
+		// A message attached to another one is analyzed on its own, not the messages it
+		// attaches in turn, and stays tied to the report that links to it.
+		reportJSON, err = h.analyzer.AnalyzeEmailBytes(rawEmail, testUUID, source)
+		if err == nil {
+			reportJSON, err = withParent(reportJSON, *parentID)
+		}
+	} else {
+		// The messages it attaches are reanalyzed too, under the test IDs they were reported
+		// under before, so the links to their reports stay put.
+		reportJSON, err = h.analyzer.AnalyzeEmailWithAttached(rawEmail, testUUID, source, func(sum string) uuid.UUID {
+			if id, ok := attachedIDs[sum]; ok {
+				return id
+			}
+			return uuid.New()
+		}, func(id uuid.UUID, raw, childJSON []byte) error {
+			exists, err := h.storage.ReportExists(id)
+			if err != nil {
+				return err
+			}
+			if exists {
+				return h.storage.UpdateReport(id, childJSON)
+			}
+			_, err = h.storage.CreateReport(id, raw, childJSON, &testUUID)
+			return err
+		})
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, model.Error{
 			Error:   "analysis_error",

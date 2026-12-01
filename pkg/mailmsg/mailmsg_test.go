@@ -1257,6 +1257,70 @@ func TestGetAttachments_EmbeddedMessage(t *testing.T) {
 	}
 }
 
+func TestGetAttachedMessages(t *testing.T) {
+	deepest := "From: deepest@example.org\r\n" +
+		"Subject: deepest\r\n" +
+		"\r\n" +
+		"Deepest body.\r\n"
+
+	inner := "From: original@example.com\r\n" +
+		"Subject: forwarded\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: multipart/mixed; boundary=\"INNER\"\r\n" +
+		"\r\n" +
+		"--INNER\r\n" +
+		"Content-Type: text/plain\r\n" +
+		"\r\n" +
+		"Original body.\r\n" +
+		"--INNER\r\n" +
+		"Content-Type: message/rfc822\r\n" +
+		"Content-Disposition: attachment; filename=\"deepest.eml\"\r\n" +
+		"\r\n" +
+		deepest +
+		"--INNER--\r\n"
+
+	rawEmail := "From: forwarder@example.com\r\n" +
+		"Subject: Fwd: forwarded\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: multipart/mixed; boundary=\"OUTER\"\r\n" +
+		"\r\n" +
+		"--OUTER\r\n" +
+		"Content-Type: text/plain\r\n" +
+		"\r\n" +
+		"See the message below.\r\n" +
+		"--OUTER\r\n" +
+		"Content-Type: message/rfc822\r\n" +
+		"Content-Disposition: attachment; filename=\"forwarded.eml\"\r\n" +
+		"\r\n" +
+		inner +
+		"--OUTER\r\n" +
+		"Content-Type: message/rfc822\r\n" +
+		"\r\n" +
+		"From: unnamed@example.net\r\n" +
+		"Subject: neither attachment nor named\r\n" +
+		"\r\n" +
+		"Body.\r\n" +
+		"--OUTER--\r\n"
+
+	email, err := Parse([]byte(rawEmail))
+	if err != nil {
+		t.Fatalf("Failed to parse email: %v", err)
+	}
+
+	// Only the message attached at the first level is listed: not the one it
+	// attaches itself, nor a message part that is not an attachment.
+	messages := email.GetAttachedMessages()
+	if len(messages) != 1 {
+		t.Fatalf("Expected one attached message, got %d", len(messages))
+	}
+	if messages[0].Filename != "forwarded.eml" {
+		t.Errorf("Expected filename forwarded.eml, got %q", messages[0].Filename)
+	}
+	if body := string(messages[0].DecodedBytes()); !strings.HasPrefix(body, "From: original@example.com") {
+		t.Errorf("Expected the raw attached message, got %q", body)
+	}
+}
+
 func TestGetHTMLParts_EmbeddedMessage(t *testing.T) {
 	inner := "From: original@example.com\r\n" +
 		"Subject: newsletter\r\n" +

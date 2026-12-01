@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { resolve } from "$app/paths";
     import type { AttachmentAnalysis, Issue, ScanResult } from "#lib/api/types.gen.js";
     import {
         attachmentAnchor,
@@ -9,6 +10,7 @@
     } from "#lib/issues.js";
     import { issueDocLinks } from "#lib/docs.js";
     import type { SectionStatus } from "#lib/sections.js";
+    import GradeDisplay from "./GradeDisplay.svelte";
     import IssueAlert from "./IssueAlert.svelte";
     import ReportSection from "./ReportSection.svelte";
 
@@ -127,6 +129,35 @@
                         </h5>
                         <span class="text-muted small">{formatSize(attachment.size)}</span>
                     </div>
+
+                    {#if attachment.attached_report}
+                        <!-- An attached message was analyzed on its own, as if it had been
+                             uploaded: its report is one link away. -->
+                        <div class="d-flex align-items-center flex-wrap gap-2 mt-2">
+                            <a
+                                href={resolve("/test/[test]", {
+                                    test: attachment.attached_report.id,
+                                })}
+                                class="btn btn-sm btn-outline-primary"
+                            >
+                                <i class="bi bi-envelope-paper me-1"></i>
+                                View this message's report
+                            </a>
+                            {#if attachment.attached_report.grade || attachment.attached_report.score !== undefined}
+                                <span class="small text-muted">Scored</span>
+                                <GradeDisplay
+                                    grade={attachment.attached_report.grade}
+                                    score={attachment.attached_report.score}
+                                    size="inline"
+                                />
+                                {#if attachment.attached_report.grade && attachment.attached_report.score !== undefined}
+                                    <span class="small text-muted">
+                                        ({attachment.attached_report.score}%)
+                                    </span>
+                                {/if}
+                            {/if}
+                        </div>
+                    {/if}
 
                     <div class="row mt-2">
                         <div class="col-md-6">

@@ -41,15 +41,19 @@ type mockStorage struct {
 	reportExistsErr error
 	createErr       error
 
-	existsCalls   int
-	createdEmails [][]byte
+	existsCalls    int
+	createdEmails  [][]byte
+	createdIDs     []uuid.UUID
+	createdParents []*uuid.UUID
 }
 
-func (m *mockStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte) (*storage.Report, error) {
+func (m *mockStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte, parentID *uuid.UUID) (*storage.Report, error) {
 	if m.createErr != nil {
 		return nil, m.createErr
 	}
 	m.createdEmails = append(m.createdEmails, rawEmail)
+	m.createdIDs = append(m.createdIDs, testID)
+	m.createdParents = append(m.createdParents, parentID)
 	return &storage.Report{TestID: testID, RawEmail: rawEmail, ReportJSON: reportJSON}, nil
 }
 
@@ -180,6 +184,44 @@ func TestProcessEmailBytesSuccess(t *testing.T) {
 	}
 	if string(store.createdEmails[0]) != string(raw) {
 		t.Errorf("stored raw email does not match the input")
+	}
+}
+
+func TestProcessEmailBytesAttachedMessage(t *testing.T) {
+	store := &mockStorage{reportExists: false}
+	r := NewEmailReceiver(store, testConfig())
+	id := uuid.New()
+	raw := []byte("From: forwarder@example.com\r\n" +
+		"Subject: Fwd: hi\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: multipart/mixed; boundary=\"OUTER\"\r\n" +
+		"\r\n" +
+		"--OUTER\r\n" +
+		"Content-Type: text/plain\r\n" +
+		"\r\n" +
+		"See below.\r\n" +
+		"--OUTER\r\n" +
+		"Content-Type: message/rfc822\r\n" +
+		"Content-Disposition: attachment; filename=\"hi.eml\"\r\n" +
+		"\r\n" +
+		"From: original@example.com\r\n" +
+		"Subject: hi\r\n" +
+		"\r\n" +
+		"body\r\n" +
+		"--OUTER--\r\n")
+	if err := r.ProcessEmailBytes(raw, testRecipient(id)); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// The attached message is stored first, tied to the email that attaches it.
+	if len(store.createdIDs) != 2 {
+		t.Fatalf("expected 2 stored reports, got %d", len(store.createdIDs))
+	}
+	if p := store.createdParents[0]; p == nil || *p != id {
+		t.Errorf("expected the attached report to name %s as its parent, got %v", id, p)
+	}
+	if store.createdIDs[1] != id || store.createdParents[1] != nil {
+		t.Errorf("expected the email's own report last and without parent")
 	}
 }
 

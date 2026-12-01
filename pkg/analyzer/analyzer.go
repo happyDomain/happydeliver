@@ -22,8 +22,11 @@
 package analyzer
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 
 	"github.com/google/uuid"
 
@@ -32,6 +35,7 @@ import (
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/reputation"
+	"git.happydns.org/happyDeliver/internal/utils"
 
 	"git.happydns.org/happyDeliver/pkg/mailmsg"
 )
@@ -90,6 +94,127 @@ func (a *EmailAnalyzer) AnalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, opt
 	}, nil
 }
 
+// maxAttachedMessages bounds how many attached messages of one message are
+// analyzed: each one costs a whole analysis, DNS lookups and scans included.
+const maxAttachedMessages = 5
+
+// AttachedAnalysis is the analysis of a message attached to the analyzed one,
+// carried out on its own under its own test ID.
+type AttachedAnalysis struct {
+	ID     uuid.UUID
+	SHA256 string
+	Raw    []byte
+	Report *model.Report
+}
+
+// AnalyzeWithAttachedMessages analyzes a message, then each message it
+// attaches directly (message/rfc822), as if that one had been uploaded. The
+// messages those attach in turn are not analyzed on their own.
+//
+// idFor names the test ID an attached message is reported under, given the
+// SHA-256 of its raw bytes: a reanalysis hands back the IDs it used before,
+// so the links to these reports stay put. Each attached report names testID
+// as its parent, and the parent's attachment check links to it with its
+// score, once linkAttachedReports is called. An attached message that cannot be analyzed is left out, without
+// failing the analysis of the message carrying it. Linking the reports
+// together is left to linkAttachedReports, once they are stored.
+func (a *EmailAnalyzer) AnalyzeWithAttachedMessages(rawEmail []byte, testID uuid.UUID, opts AnalysisOptions, idFor func(sha256 string) uuid.UUID) (*AnalysisResult, []AttachedAnalysis, error) {
+	result, err := a.AnalyzeEmailBytes(rawEmail, testID, opts)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	parentID := utils.UUIDToBase32(testID)
+
+	var attached []AttachedAnalysis
+	seen := map[string]bool{}
+	for _, part := range result.Email.GetAttachedMessages() {
+		if len(attached) >= maxAttachedMessages {
+			log.Printf("Message %s attaches more than %d messages, the others are not analyzed", parentID, maxAttachedMessages)
+			break
+		}
+
+		raw := part.DecodedBytes()
+		checksum := sha256.Sum256(raw)
+		sum := hex.EncodeToString(checksum[:])
+		if seen[sum] {
+			continue
+		}
+		seen[sum] = true
+
+		id := idFor(sum)
+		child, err := a.AnalyzeEmailBytes(raw, id, AnalysisOptions{Source: model.ReportSourceUploaded})
+		if err != nil {
+			log.Printf("Unable to analyze the message attached to %s (%s): %v", parentID, sum, err)
+			continue
+		}
+		child.Report.ParentId = utils.PtrTo(parentID)
+
+		attached = append(attached, AttachedAnalysis{
+			ID:     id,
+			SHA256: sum,
+			Raw:    raw,
+			Report: child.Report,
+		})
+	}
+
+	return result, attached, nil
+}
+
+// AnalyzeEmailWithAttached runs AnalyzeWithAttachedMessages and hands each
+// attached report to save before linking it from the email's report. A report
+// save refuses is logged and left unlinked.
+func (a *EmailAnalyzer) AnalyzeEmailWithAttached(rawEmail []byte, testID uuid.UUID, opts AnalysisOptions, idFor func(sha256 string) uuid.UUID, save func(id uuid.UUID, rawEmail, reportJSON []byte) error) (*AnalysisResult, error) {
+	result, attached, err := a.AnalyzeWithAttachedMessages(rawEmail, testID, opts, idFor)
+	if err != nil {
+		return nil, err
+	}
+
+	saved := make([]AttachedAnalysis, 0, len(attached))
+	for _, child := range attached {
+		childJSON, err := json.Marshal(child.Report)
+		if err == nil {
+			err = save(child.ID, child.Raw, childJSON)
+		}
+		if err != nil {
+			log.Printf("Unable to store the report of the message attached to %s (%s): %v", utils.UUIDToBase32(testID), child.SHA256, err)
+			continue
+		}
+		saved = append(saved, child)
+	}
+
+	linkAttachedReports(result.Report, saved)
+
+	return result, nil
+}
+
+// linkAttachedReports points each attachment check of the report at the
+// report of the message it is, when that message was analyzed.
+func linkAttachedReports(report *model.Report, attached []AttachedAnalysis) {
+	if report == nil || report.AttachmentAnalysis == nil || report.AttachmentAnalysis.Attachments == nil {
+		return
+	}
+
+	for i := range *report.AttachmentAnalysis.Attachments {
+		check := &(*report.AttachmentAnalysis.Attachments)[i]
+		for _, child := range attached {
+			if child.SHA256 != check.Sha256 {
+				continue
+			}
+
+			link := &model.AttachedReport{
+				Id:    utils.UUIDToBase32(child.ID),
+				Score: utils.PtrTo(child.Report.Score),
+			}
+			if child.Report.Grade != "" {
+				link.Grade = utils.PtrTo(string(child.Report.Grade))
+			}
+			check.AttachedReport = link
+			break
+		}
+	}
+}
+
 // APIAdapter adapts the EmailAnalyzer to work with the API package
 // This adapter implements the interface expected by the API handler
 type APIAdapter struct {
@@ -114,6 +239,29 @@ func (a *APIAdapter) AnalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, source
 	}
 
 	// Marshal report to JSON
+	reportJSON, err := json.Marshal(result.Report)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal report: %w", err)
+	}
+
+	return reportJSON, nil
+}
+
+// AnalyzeEmailWithAttached is AnalyzeEmailBytes analyzing as well the
+// messages the email attaches directly (see
+// EmailAnalyzer.AnalyzeWithAttachedMessages). Each attached report is handed
+// to save, before the email's own report is returned, so a caller storing
+// them in that order never publishes a link to a report not stored yet. An
+// attached report save refuses is left out of the email's report.
+//
+// The reports are handed as plain values rather than a type of this package
+// so that the API package does not have to depend on it.
+func (a *APIAdapter) AnalyzeEmailWithAttached(rawEmail []byte, testID uuid.UUID, source model.ReportSource, idFor func(sha256 string) uuid.UUID, save func(id uuid.UUID, rawEmail, reportJSON []byte) error) ([]byte, error) {
+	result, err := a.analyzer.AnalyzeEmailWithAttached(rawEmail, testID, AnalysisOptions{Source: source}, idFor, save)
+	if err != nil {
+		return nil, err
+	}
+
 	reportJSON, err := json.Marshal(result.Report)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal report: %w", err)

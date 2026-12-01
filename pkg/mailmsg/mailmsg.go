@@ -489,6 +489,17 @@ func (e *Message) GetAttachments() []Part {
 	})
 }
 
+// GetAttachedMessages returns the messages this one attaches directly, as
+// GetAttachments lists them: a message/rfc822 part (or one of its siblings)
+// declared an attachment or naming a file. The messages those attach in turn
+// are not listed: a forwarded message is analyzed on its own, its own
+// attachments are not. Each part's Body is the attached message as sent.
+func (e *Message) GetAttachedMessages() []Part {
+	return filterParts(e.Parts, false, func(p Part) bool {
+		return isEmbeddedMessage(p.MediaType) && (p.Disposition == "attachment" || p.Filename != "")
+	})
+}
+
 // filterParts walks the MIME tree and returns the parts matching predicate.
 // multipart/* nodes are structure only and never match themselves. An
 // embedded message is both a part of the outer message and a message of its
