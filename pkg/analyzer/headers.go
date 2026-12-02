@@ -1083,15 +1083,16 @@ func receivedFromClause(value string) (name string, comments []string, ok bool) 
 	return name, comments, true
 }
 
-// parseReceivedAddr returns the IP address s gives, with the "IPv6:" prefix
-// some MTAs write dropped, or "" when s is not one.
+// parseReceivedAddr returns the IP address s gives, in its canonical form so
+// that it compares as a string with what the resolver returns, or "" when s
+// is not one. The "IPv6:" prefix some MTAs write is dropped.
 func parseReceivedAddr(s string) string {
-	s = strings.TrimPrefix(s, "IPv6:")
-	if net.ParseIP(s) == nil {
+	ip := net.ParseIP(strings.TrimPrefix(s, "IPv6:"))
+	if ip == nil {
 		return ""
 	}
 
-	return s
+	return ip.String()
 }
 
 // ReceivedClientIPs returns the address of the client each of the first max

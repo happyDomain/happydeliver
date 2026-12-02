@@ -112,6 +112,9 @@
                         {heloHostname}
                         ptrRecords={dnsResults.ptr_records}
                         heloPtrMatch={dnsResults.helo_ptr_match}
+                        heloResolved={dnsResults.helo_resolved}
+                        heloForwardRecords={dnsResults.helo_forward_records}
+                        {senderIp}
                         issues={issues.helo_ptr}
                     />
                     <HeloSpfRecordDisplay

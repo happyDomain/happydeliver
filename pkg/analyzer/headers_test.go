@@ -1764,6 +1764,10 @@ func TestReceivedIP(t *testing.T) {
 			value: "from mail.example.net (unknown [IPv6:2001:db8::1]) by mx.example.com (Postfix) with ESMTPS id 4ABCD",
 			want:  "2001:db8::1",
 		},
+		"IPv6 in a long spelling": {
+			value: "from mail.example.net (unknown [IPv6:2001:0DB8:0:0::0001]) by mx.example.com (Postfix) with ESMTPS id 4ABCD",
+			want:  "2001:db8::1",
+		},
 		"Postfix, HELO address literal": {
 			value: "from [192.0.2.99] (unknown [203.0.113.5]) by mx.example.com (Postfix) with ESMTP id 4ABCD",
 			want:  "203.0.113.5",

@@ -7,10 +7,21 @@
         heloHostname?: string;
         ptrRecords?: string[];
         heloPtrMatch?: boolean;
+        heloResolved?: boolean;
+        heloForwardRecords?: string[];
+        senderIp?: string;
         issues?: Issue[];
     }
 
-    let { heloHostname, ptrRecords, heloPtrMatch, issues }: Props = $props();
+    let {
+        heloHostname,
+        ptrRecords,
+        heloPtrMatch,
+        heloResolved,
+        heloForwardRecords,
+        senderIp,
+        issues,
+    }: Props = $props();
 
     const normalize = (host: string) => host.replace(/\.$/, "").trim().toLowerCase();
 
@@ -26,6 +37,8 @@
     // local comparison (e.g. for results produced before helo_ptr_match existed).
     const isMatch = $derived(heloPtrMatch ?? localMatch);
     const hasPtr = $derived(!!ptrRecords && ptrRecords.length > 0);
+
+    const unresolvable = $derived(heloResolved === false);
 </script>
 
 {#if heloHostname}
@@ -34,25 +47,43 @@
         id="dns-helo-ptr"
         title="HELO / PTR Consistency"
         tag="HELO"
-        status={!hasPtr ? "neutral" : isMatch ? "pass" : "warn"}
-        summary={!hasPtr
-            ? `${heloHostname}, no PTR to compare with`
-            : isMatch
-              ? heloHostname
-              : `${heloHostname} differs from the reverse DNS`}
-        docs={[docs.ehlo]}
+        status={unresolvable ? "fail" : !hasPtr ? "neutral" : isMatch ? "pass" : "warn"}
+        summary={unresolvable
+            ? `${heloHostname} does not resolve`
+            : !hasPtr
+              ? `${heloHostname}, no PTR to compare with`
+              : isMatch
+                ? heloHostname
+                : `${heloHostname} differs from the reverse DNS`}
+        docs={[docs.ehlo, docs.ehloResolvable]}
         {issues}
     >
         <div class="card-body">
             <dl class="check-facts">
                 <dt>Announced HELO</dt>
                 <dd><span class="font-monospace">{heloHostname}</span></dd>
+                {#if unresolvable}
+                    <dt>Resolves to</dt>
+                    <dd><span class="small text-danger">no A or AAAA record</span></dd>
+                {:else if heloForwardRecords && heloForwardRecords.length > 0}
+                    <dt>Resolves to</dt>
+                    <dd>
+                        {#each heloForwardRecords as addr, i (i)}
+                            <div>
+                                <span class="font-monospace">{addr}</span>
+                                {#if addr === senderIp}
+                                    <span class="small text-success ms-1">sending IP</span>
+                                {/if}
+                            </div>
+                        {/each}
+                    </dd>
+                {/if}
                 {#if hasPtr}
                     <dt>PTR</dt>
                     <dd>
                         {#each ptrRecords! as ptr, i (i)}
                             <div>
-                                <span class="font-monospace">{ptr}</span>
+                                <span class="font-monospace">{ptr.replace(/\.$/, "")}</span>
                                 {#if normalize(heloHostname) === normalize(ptr)}
                                     <span class="small text-success ms-1">same</span>
                                 {:else}
@@ -65,7 +96,8 @@
             </dl>
             <p class="check-about">
                 The HELO (or EHLO) hostname is the name the sending server announces when it
-                connects. Many receivers check that it matches the reverse DNS of the sending IP; a
+                connects. RFC 5321 requires it to be a name that resolves, and many receivers check
+                that it matches the reverse DNS of the sending IP and resolves back to it; a
                 mismatch is a common spam signal.
             </p>
         </div>

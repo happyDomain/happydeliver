@@ -23,7 +23,9 @@ package analyzer
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 
@@ -82,6 +84,32 @@ func checkHeloPtrMatch(helo string, ptrRecords []string) bool {
 	return false
 }
 
+// checkHeloForward resolves the announced HELO hostname. resolved is nil on a
+// temporary failure, which says nothing about the sender's configuration.
+func (d *DNSAnalyzer) checkHeloForward(helo string) (addrs []string, resolved *bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), d.Timeout)
+	defer cancel()
+
+	addrs, err := d.resolver.LookupHost(ctx, helo)
+	if err != nil {
+		var dnsErr *net.DNSError
+		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+			no := false
+			return nil, &no
+		}
+		return nil, nil
+	}
+
+	// In canonical form, as the sender IP is, so they compare as strings
+	for i, a := range addrs {
+		if ip := net.ParseIP(a); ip != nil {
+			addrs[i] = ip.String()
+		}
+	}
+	ok := len(addrs) > 0
+	return addrs, &ok
+}
+
 // Proper reverse DNS (PTR) and forward-confirmed reverse DNS (FCrDNS) is important for deliverability
 func (d *DNSAnalyzer) calculatePTRScore(results *model.DNSResults, senderIP string) (int, []model.Issue) {
 	c := checkScore{score: 100}
@@ -102,7 +130,12 @@ func (d *DNSAnalyzer) calculatePTRScore(results *model.DNSResults, senderIP stri
 			"Ask whoever owns the IP address (your hosting provider or ISP) to set its PTR record to your mail server's hostname, and make sure that hostname resolves back to the same IP."))
 		return c.score, c.issues
 	}
-	ptr := (*results.PtrRecords)[0]
+	// PTR names come back fully qualified; drop the root dot for display.
+	ptrNames := make([]string, len(*results.PtrRecords))
+	for i, name := range *results.PtrRecords {
+		ptrNames[i] = strings.TrimSuffix(name, ".")
+	}
+	ptr := ptrNames[0]
 
 	// Half the points for forward-confirmed reverse DNS (FCrDNS): the PTR
 	// hostname resolves back to IPs that include the original sender IP
@@ -130,8 +163,30 @@ func (d *DNSAnalyzer) calculatePTRScore(results *model.DNSResults, senderIP stri
 			helo = *results.HeloHostname
 		}
 		c.deduct(15, newIssue(model.IssueTypeHeloPtrMismatch, model.IssueSeverityLow, helo,
-			fmt.Sprintf("The server announced itself as %s, but %s resolves to %s.", helo, senderIP, strings.Join(*results.PtrRecords, ", ")),
+			fmt.Sprintf("The server announced itself as %s, but %s resolves to %s.", helo, senderIP, strings.Join(ptrNames, ", ")),
 			"Configure your mail server to announce the hostname its PTR record names."))
+	}
+
+	// Receivers reject a HELO that does not resolve, or not to the sending IP
+	if results.HeloResolved != nil {
+		helo := ""
+		if results.HeloHostname != nil {
+			helo = *results.HeloHostname
+		}
+		// Suggest the PTR hostname only when it does resolve back
+		announcePtr := ""
+		if fcrDnsValid {
+			announcePtr = fmt.Sprintf(", or configure your mail server to announce %s, which its PTR record names", ptr)
+		}
+		if !*results.HeloResolved {
+			c.deduct(25, newIssue(model.IssueTypeHeloUnresolvable, model.IssueSeverityMedium, helo,
+				fmt.Sprintf("The server announced itself as %s, but that name has no A or AAAA record. RFC 5321 requires the HELO name to resolve, and many receivers reject mail when it does not.", helo),
+				fmt.Sprintf("Publish an A or AAAA record for %s pointing to %s%s.", helo, senderIP, announcePtr)))
+		} else if results.HeloForwardRecords != nil && !slices.Contains(*results.HeloForwardRecords, senderIP) {
+			c.deduct(10, newIssue(model.IssueTypeHeloForwardMismatch, model.IssueSeverityLow, helo,
+				fmt.Sprintf("The server announced itself as %s, which resolves to %s but not to the sending IP %s.", helo, strings.Join(*results.HeloForwardRecords, ", "), senderIP),
+				fmt.Sprintf("Add %s to the A or AAAA records of %s%s.", senderIP, helo, announcePtr)))
+		}
 	}
 
 	return c.score, c.issues

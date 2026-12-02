@@ -105,6 +105,8 @@ const issueLabels: Record<Issue["type"], string> = {
     helo_invalid: "HELO name is not a valid host name",
     ptr_unresolved_at_receipt: "Reverse DNS failed when the message arrived",
     ptr_changed_since_receipt: "Reverse DNS changed since the message arrived",
+    helo_unresolvable: "HELO hostname does not resolve",
+    helo_forward_mismatch: "HELO hostname does not point to the sending IP",
     domain_disposable: "Domain hands out disposable addresses",
     domain_free_provider: "Domain is a free mailbox provider",
     domain_lapsing: "Domain is being deleted",

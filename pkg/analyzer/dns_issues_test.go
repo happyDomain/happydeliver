@@ -301,6 +301,7 @@ func TestPTRScoreIssuesByCheck(t *testing.T) {
 		PtrForwardRecords: &[]string{"192.0.2.2"},
 		HeloHostname:      utils.PtrTo("mail.example.com"),
 		HeloPtrMatch:      utils.PtrTo(false),
+		HeloResolved:      utils.PtrTo(false),
 	}
 
 	analyzer.CalculateDNSScore(results, "192.0.2.1")
@@ -310,8 +311,13 @@ func TestPTRScoreIssuesByCheck(t *testing.T) {
 		"fcrdns":   results.Issues.Fcrdns,
 		"helo_ptr": results.Issues.HeloPtr,
 	} {
-		if got == nil || len(*got) != 1 {
-			t.Errorf("%s issues = %v, want one", name, got)
+		want := 1
+		if name == "helo_ptr" {
+			// The mismatch with the PTR, then the unresolvable name
+			want = 2
+		}
+		if got == nil || len(*got) != want {
+			t.Errorf("%s issues = %v, want %d", name, got, want)
 		}
 	}
 	// Five checks of 20 points: a check's 100 is 20 section points.

@@ -22,9 +22,14 @@
 package analyzer
 
 import (
+	"context"
+	"net"
+	"strings"
 	"testing"
+	"time"
 
 	"git.happydns.org/happyDeliver/internal/model"
+	"git.happydns.org/happyDeliver/internal/utils"
 )
 
 func TestCheckHeloPtrMatch(t *testing.T) {
@@ -145,5 +150,181 @@ func TestCalculatePTRScoreHeloInvalid(t *testing.T) {
 		HeloHostname:      &valid,
 	}, senderIP); hasIssue(issues) {
 		t.Errorf("calculatePTRScore() with a valid HELO issues = %+v, want no helo_invalid", issues)
+	}
+}
+
+// heloForwardMockResolver serves A/AAAA lookups for the HELO forward check;
+// a name listed in servfail answers with a temporary error.
+type heloForwardMockResolver struct {
+	returnOKMockResolver
+	servfail map[string]bool
+	ptr      map[string][]string
+	lookups  []string
+}
+
+func (m *heloForwardMockResolver) LookupAddr(_ context.Context, addr string) ([]string, error) {
+	return m.ptr[addr], nil
+}
+
+func (m *heloForwardMockResolver) LookupHost(ctx context.Context, host string) ([]string, error) {
+	m.lookups = append(m.lookups, host)
+	if m.servfail[host] {
+		return nil, &net.DNSError{Err: "server misbehaving", Name: host, IsTemporary: true}
+	}
+	return m.returnOKMockResolver.LookupHost(ctx, host)
+}
+
+func TestCheckHeloForward(t *testing.T) {
+	resolver := &heloForwardMockResolver{
+		returnOKMockResolver: returnOKMockResolver{hosts: map[string][]string{
+			"mail.example.com":  {"192.0.2.10", "2001:db8::10"},
+			"empty.example.com": {},
+		}},
+		servfail: map[string]bool{"broken.example.com": true},
+	}
+	d := NewDNSAnalyzerWithResolver(time.Second, nil, resolver)
+
+	tests := []struct {
+		helo         string
+		wantResolved *bool
+		wantAddrs    int
+	}{
+		{"mail.example.com", utils.PtrTo(true), 2},
+		{"nohost.example.com", utils.PtrTo(false), 0},
+		{"empty.example.com", utils.PtrTo(false), 0},
+		{"broken.example.com", nil, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.helo, func(t *testing.T) {
+			addrs, resolved := d.checkHeloForward(tt.helo)
+			if (resolved == nil) != (tt.wantResolved == nil) || (resolved != nil && *resolved != *tt.wantResolved) {
+				t.Errorf("resolved = %v, want %v", resolved, tt.wantResolved)
+			}
+			if len(addrs) != tt.wantAddrs {
+				t.Errorf("addrs = %v, want %d of them", addrs, tt.wantAddrs)
+			}
+		})
+	}
+}
+
+func TestCalculatePTRScoreHeloForward(t *testing.T) {
+	d := NewDNSAnalyzer(0, nil)
+	senderIP := "192.0.2.10"
+	base := func() *model.DNSResults {
+		return &model.DNSResults{
+			PtrRecords:        &[]string{"mail.example.com"},
+			PtrForwardRecords: &[]string{senderIP},
+			HeloHostname:      utils.PtrTo("relay.example.com"),
+			HeloPtrMatch:      utils.PtrTo(false),
+		}
+	}
+
+	tests := []struct {
+		name      string
+		resolved  *bool
+		forward   *[]string
+		want      int
+		wantIssue model.IssueType
+	}{
+		{"helo does not resolve", utils.PtrTo(false), nil, 60, model.IssueTypeHeloUnresolvable},
+		{"helo resolves elsewhere", utils.PtrTo(true), &[]string{"198.51.100.7"}, 75, model.IssueTypeHeloForwardMismatch},
+		{"helo resolves to the sender", utils.PtrTo(true), &[]string{"198.51.100.7", senderIP}, 85, ""},
+		{"lookup failed temporarily", nil, nil, 85, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			results := base()
+			results.HeloResolved = tt.resolved
+			results.HeloForwardRecords = tt.forward
+			got, issues := d.calculatePTRScore(results, senderIP)
+			if got != tt.want {
+				t.Errorf("calculatePTRScore() = %d, want %d", got, tt.want)
+			}
+			found := false
+			for _, issue := range issues {
+				switch issue.Type {
+				case model.IssueTypeHeloUnresolvable, model.IssueTypeHeloForwardMismatch:
+					if issue.Type != tt.wantIssue {
+						t.Errorf("unexpected issue %s", issue.Type)
+					}
+					found = true
+				}
+			}
+			if tt.wantIssue != "" && !found {
+				t.Errorf("issues = %v, want %s", issues, tt.wantIssue)
+			}
+		})
+	}
+}
+
+func TestPopulateInboundHopHeloForward(t *testing.T) {
+	senderIP := "192.0.2.10"
+	tests := []struct {
+		name         string
+		helo         string
+		wantLookup   bool
+		wantResolved *bool
+	}{
+		{"helo is the PTR hostname", "Mail.Example.com.", false, nil},
+		{"helo differs and resolves", "relay.example.com", true, utils.PtrTo(true)},
+		{"helo differs and does not resolve", "nohost.example.com", true, utils.PtrTo(false)},
+		{"address literal", "[192.0.2.10]", false, nil},
+		{"single label", "localhost", false, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resolver := &heloForwardMockResolver{
+				returnOKMockResolver: returnOKMockResolver{hosts: map[string][]string{
+					"mail.example.com":  {senderIP},
+					"relay.example.com": {"198.51.100.7"},
+				}},
+				ptr: map[string][]string{senderIP: {"mail.example.com."}},
+			}
+			d := NewDNSAnalyzerWithResolver(time.Second, nil, resolver)
+			results := &model.DNSResults{}
+			d.populateInboundHopResults(results, &model.ReceivedHop{From: utils.PtrTo(tt.helo), Ip: utils.PtrTo(senderIP)})
+
+			looked := false
+			for _, host := range resolver.lookups {
+				if host != "mail.example.com." {
+					looked = true
+				}
+			}
+			if looked != tt.wantLookup {
+				t.Errorf("HELO looked up = %v (lookups %v), want %v", looked, resolver.lookups, tt.wantLookup)
+			}
+			if (results.HeloResolved == nil) != (tt.wantResolved == nil) ||
+				(results.HeloResolved != nil && *results.HeloResolved != *tt.wantResolved) {
+				t.Errorf("HeloResolved = %v, want %v", results.HeloResolved, tt.wantResolved)
+			}
+		})
+	}
+}
+
+func TestHeloForwardAdviceSuggestsPtrOnlyWhenConfirmed(t *testing.T) {
+	d := NewDNSAnalyzer(0, nil)
+	senderIP := "192.0.2.10"
+	for _, confirmed := range []bool{true, false} {
+		forward := []string{senderIP}
+		if !confirmed {
+			forward = []string{"198.51.100.9"}
+		}
+		results := &model.DNSResults{
+			PtrRecords:         &[]string{"mail.example.com."},
+			PtrForwardRecords:  &forward,
+			HeloHostname:       utils.PtrTo("relay.example.com"),
+			HeloPtrMatch:       utils.PtrTo(false),
+			HeloResolved:       utils.PtrTo(true),
+			HeloForwardRecords: &[]string{"198.51.100.7"},
+		}
+		_, issues := d.calculatePTRScore(results, senderIP)
+		for _, issue := range issues {
+			if issue.Type != model.IssueTypeHeloForwardMismatch {
+				continue
+			}
+			if got := strings.Contains(*issue.Advice, "announce mail.example.com,"); got != confirmed {
+				t.Errorf("FCrDNS %v: advice = %q, suggests the PTR hostname: %v", confirmed, *issue.Advice, got)
+			}
+		}
 	}
 }

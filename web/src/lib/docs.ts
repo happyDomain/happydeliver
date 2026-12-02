@@ -59,6 +59,7 @@ export const docs = {
     // Infrastructure
     reverseDns: rfc(1912, "Reverse DNS for every host", "2.1"),
     ehlo: rfc(5321, "EHLO must name the client's own host", "4.1.4"),
+    ehloResolvable: rfc(5321, "EHLO must name a host that resolves", "2.3.5"),
     mxLookup: rfc(5321, "Locating the target host (MX, implicit MX)", "5.1"),
     nullMx: rfc(7505, "Null MX: a domain that accepts no mail"),
     starttls: rfc(3207, "SMTP over TLS (STARTTLS)"),
@@ -244,6 +245,8 @@ const issueDocs: Partial<Record<string, DocLink[]>> = {
     helo_invalid: [docs.ehlo],
     ptr_unresolved_at_receipt: [docs.reverseDns],
     ptr_changed_since_receipt: [docs.reverseDns],
+    helo_unresolvable: [docs.ehloResolvable],
+    helo_forward_mismatch: [docs.ehlo],
     auth_unavailable: [docs.authResults],
     auth_unevaluated: [docs.authResults],
     spf_fail: [docs.spf, docs.googleSenders],

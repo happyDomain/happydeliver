@@ -152,6 +152,15 @@ func (d *DNSAnalyzer) populateInboundHopResults(results *model.DNSResults, inbou
 		if len(ptrRecords) > 0 {
 			match := checkHeloPtrMatch(helo, ptrRecords)
 			results.HeloPtrMatch = &match
+
+			// A HELO matching the PTR is already covered by FCrDNS
+			if name := heloLookupName(helo); name != "" && !match {
+				addrs, resolved := d.checkHeloForward(name)
+				results.HeloResolved = resolved
+				if len(addrs) > 0 {
+					results.HeloForwardRecords = &addrs
+				}
+			}
 		}
 	}
 }
@@ -448,7 +457,7 @@ func (d *DNSAnalyzer) CalculateDNSScore(results *model.DNSResults, senderIP stri
 		ptr := weighIssues(ptrIssues, 20, totalWeight)
 		results.Issues.Ptr = issueList(issuesOfType(*ptr, model.IssueTypePtrMissing, model.IssueTypePtrMultiple))
 		results.Issues.Fcrdns = issueList(issuesOfType(*ptr, model.IssueTypeFcrdnsMismatch))
-		results.Issues.HeloPtr = issueList(issuesOfType(*ptr, model.IssueTypeHeloInvalid, model.IssueTypeHeloPtrMismatch))
+		results.Issues.HeloPtr = issueList(issuesOfType(*ptr, model.IssueTypeHeloInvalid, model.IssueTypeHeloPtrMismatch, model.IssueTypeHeloUnresolvable, model.IssueTypeHeloForwardMismatch))
 	}
 	d.addSectionIssues(results, mxRP, 20, totalWeight)
 	results.Issues.Bimi = optionalIssueList(bimiIssues(results.BimiRecord, results.DmarcRecord, results.FromDomain))

@@ -486,6 +486,8 @@ components:
             - helo_invalid
             - ptr_unresolved_at_receipt
             - ptr_changed_since_receipt
+            - helo_unresolvable
+            - helo_forward_mismatch
             - domain_disposable
             - domain_free_provider
             - domain_lapsing
@@ -1534,6 +1536,19 @@ components:
         helo_ptr_match:
           type: boolean
           description: Whether the announced HELO hostname matches one of the sender's PTR records (case-insensitive)
+        helo_resolved:
+          type: boolean
+          description: >-
+            Whether the announced HELO hostname has an A or AAAA record, as RFC 5321 section
+            2.3.5 requires of it. Only looked up when the HELO is a queryable hostname that
+            differs from the PTR record; absent when not looked up or when the lookup failed
+            temporarily.
+        helo_forward_records:
+          type: array
+          items:
+            type: string
+          description: A or AAAA records the announced HELO hostname resolves to, to compare with the sender IP
+          example: ["192.0.2.10"]
         helo_spf_records:
           type: array
           items:
