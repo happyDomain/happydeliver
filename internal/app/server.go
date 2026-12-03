@@ -121,6 +121,9 @@ func RunServer(cfg *config.Config) error {
 		apiGroup.Use(rateLimiter)
 	}
 
+	// Refuse the state-changing requests another site makes a browser send
+	apiGroup.Use(api.SameOriginOnly())
+
 	// Register API routes
 	api.RegisterHandlers(apiGroup, handler)
 	web.DeclareRoutes(cfg, router)
