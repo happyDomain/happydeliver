@@ -27,6 +27,7 @@ import (
 
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/pkg/reading"
+	"git.happydns.org/happyDeliver/pkg/urlprobe"
 )
 
 // templatePlaceholderCheck reports a link whose URL still carries a merge
@@ -158,8 +159,8 @@ var unprobedURLsCheck = contentCheck{
 			model.IssueTypeUnreachableLink,
 			model.IssueSeverityInfo,
 			"",
-			fmt.Sprintf("The message carries more distinct URLs than one analysis fetches: %d of them were left unchecked", in.Results.UnprobedURLs),
-			"Cut the number of distinct destinations down; a message with hundreds of them is harder to check, for this report and for the filters that do the same",
+			fmt.Sprintf("%d of the distinct URLs the message carries were left unchecked: one analysis fetches at most %d of them, and only on the standard web ports (80 and 443)", in.Results.UnprobedURLs, urlprobe.MaxURLs),
+			"Cut the number of distinct destinations down, and serve them on the standard web ports; a message with hundreds of them, or with links to unusual ports, is harder to check, for this report and for the filters that do the same",
 		)}, nil
 	},
 }

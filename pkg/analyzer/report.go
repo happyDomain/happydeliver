@@ -83,6 +83,9 @@ type GeneratorOptions struct {
 	// HTTPTimeout bounds fetching what the message points at.
 	HTTPTimeout time.Duration
 
+	// ProbeAnyPort lets the URL probes reach any port, not only 80 and 443.
+	ProbeAnyPort bool
+
 	// RBLs and DNSWLs are the block and allow lists to query. Empty means the
 	// built-in sets.
 	RBLs   []string
@@ -117,6 +120,9 @@ func NewReportGenerator(opts GeneratorOptions) *ReportGenerator {
 	// analyzer reading the headers, and the scanner reading a reply.
 	symbols := rspamd.Symbols(opts.RspamdAPIURL)
 
+	contentAnalyzer := content.NewAnalyzer(opts.HTTPTimeout)
+	contentAnalyzer.ProbeAnyPort(opts.ProbeAnyPort)
+
 	return &ReportGenerator{
 		authAnalyzer:       NewAuthenticationAnalyzer(opts.ReceiverHostname),
 		spamAnalyzer:       NewSpamAssassinAnalyzer(),
@@ -125,7 +131,7 @@ func NewReportGenerator(opts GeneratorOptions) *ReportGenerator {
 		dnsAnalyzer:        NewDNSAnalyzer(opts.DNSTimeout, opts.VMCRoots),
 		rblChecker:         NewRBLChecker(opts.DNSTimeout, opts.RBLs, opts.CheckAllIPs),
 		dnswlChecker:       NewDNSWLChecker(opts.DNSTimeout, opts.DNSWLs, opts.CheckAllIPs),
-		contentAnalyzer:    content.NewAnalyzer(opts.HTTPTimeout),
+		contentAnalyzer:    contentAnalyzer,
 		headerAnalyzer:     NewHeaderAnalyzer(),
 		reputationChecker:  opts.ReputationChecker,
 		attachmentAnalyzer: attachment.New(attachment.Settings),

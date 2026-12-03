@@ -65,6 +65,11 @@ func NewAnalyzer(timeout time.Duration) *Analyzer {
 	return &Analyzer{Timeout: timeout, prober: urlprobe.New(timeout)}
 }
 
+// ProbeAnyPort lets the probes reach any port, not only 80 and 443.
+func (c *Analyzer) ProbeAnyPort(allow bool) {
+	c.prober.AllowAnyPort = allow
+}
+
 // Results represents content analysis results
 type Results struct {
 	IsMultipart      bool
@@ -94,7 +99,8 @@ type Results struct {
 	TextAlternative textAltLevel
 	ImageTextRatio  float32 // Ratio of images to text
 	// UnprobedURLs counts the distinct URLs left unfetched because the message
-	// carried more than one analysis may check.
+	// carried more than one analysis may check, or because they name or
+	// redirect to a port the probes do not knock on.
 	UnprobedURLs int
 
 	// email is the message these results were read off, and htmlDocument the

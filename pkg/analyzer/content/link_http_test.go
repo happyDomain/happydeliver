@@ -67,6 +67,7 @@ func probeLink(t *testing.T, analyzer *Analyzer, rawURL string) LinkCheck {
 func newProbingTestAnalyzer(timeout time.Duration) *Analyzer {
 	analyzer := NewAnalyzer(timeout)
 	analyzer.prober.AllowPrivateTargets = true
+	analyzer.ProbeAnyPort(true)
 	return analyzer
 }
 
@@ -865,7 +866,12 @@ func TestProbeRefusesPrivateTargets(t *testing.T) {
 
 	for _, target := range targets {
 		t.Run(target.name, func(t *testing.T) {
-			check := probeLink(t, NewAnalyzer(2*time.Second), target.url)
+			// The test server listens on a random port, which the port
+			// restriction would refuse before the address is even looked at.
+			analyzer := NewAnalyzer(2 * time.Second)
+			analyzer.ProbeAnyPort(true)
+
+			check := probeLink(t, analyzer, target.url)
 
 			if check.Status != 0 {
 				t.Errorf("Status = %d, want 0: the address must never be dialed", check.Status)
@@ -1056,5 +1062,71 @@ func TestRepeatedURLIsReportedOnce(t *testing.T) {
 	// five is a worse message than one, but the finding is charged once.
 	if repeated > once {
 		t.Errorf("score with the URL repeated = %d, want no better than %d", repeated, once)
+	}
+}
+
+func TestAnalyzeContentLeavesNonStandardPortsUnprobed(t *testing.T) {
+	// The probes knock on the standard web ports only, so that a message
+	// cannot have the instance scan the ports of a public host. A URL naming
+	// another port is said to be unchecked, not passed off as dead.
+	var hits atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	analyzer := NewAnalyzer(2 * time.Second)
+	analyzer.prober.AllowPrivateTargets = true
+
+	results := analyzer.Analyze(&mailmsg.Message{
+		Header: make(mail.Header),
+		Parts: []mailmsg.Part{{
+			ContentType: "text/html",
+			IsHTML:      true,
+			Content:     `<html><body><a href="` + server.URL + `/page">Link</a></body></html>`,
+		}},
+	})
+
+	if got := hits.Load(); got != 0 {
+		t.Errorf("server was hit %d times, want none", got)
+	}
+	if results.UnprobedURLs != 1 {
+		t.Errorf("UnprobedURLs = %d, want 1", results.UnprobedURLs)
+	}
+	if len(results.Links) != 1 || results.Links[0].Warning != "" || len(results.Links[0].HTTPFindings) != 0 {
+		t.Errorf("Links = %+v, want the link left as is", results.Links)
+	}
+}
+
+// refusingTransport fails every request with err, standing in for a
+// redirection onto a port the dial refuses.
+type refusingTransport struct{ err error }
+
+func (r refusingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, fmt.Errorf("%w: refused by the test", r.err)
+}
+
+func TestAnalyzeContentLeavesUnattemptedProbesUnchecked(t *testing.T) {
+	// A URL the probes never got to ask says nothing about the message: it is
+	// counted with the unchecked ones, not reported as a link that did not
+	// answer.
+	for name, err := range map[string]error{
+		"port not allowed": urlprobe.ErrPortNotAllowed,
+	} {
+		t.Run(name, func(t *testing.T) {
+			analyzer := NewAnalyzer(2 * time.Second)
+			analyzer.prober.UseTransport(refusingTransport{err: err})
+
+			results := &Results{Links: []LinkCheck{analyzeLinkOffline("https://example.com/page")}}
+			analyzer.probeContentURLs(results)
+
+			if results.UnprobedURLs != 1 {
+				t.Errorf("UnprobedURLs = %d, want 1", results.UnprobedURLs)
+			}
+			if link := results.Links[0]; link.Warning != "" || len(link.HTTPFindings) != 0 || link.Status != 0 {
+				t.Errorf("link = %+v, want it left as is", link)
+			}
+		})
 	}
 }

@@ -409,6 +409,13 @@ func (c *Analyzer) probeContentURLs(results *Results) {
 			return
 		}
 		seen[rawURL] = true
+
+		// Unchecked rather than sent to fail on the dial as a dead link
+		if !c.prober.PortAllowed(rawURL) {
+			results.UnprobedURLs++
+			return
+		}
+
 		requests = append(requests, urlprobe.Request{
 			URL:  rawURL,
 			Opts: urlprobe.Options{NoGETFallback: unsubscribe[rawURL]},
@@ -437,7 +444,7 @@ func (c *Analyzer) probeContentURLs(results *Results) {
 	// stopped short must say so rather than let the URLs it never fetched read
 	// as URLs that answered.
 	if len(requests) > urlprobe.MaxURLs {
-		results.UnprobedURLs = len(requests) - urlprobe.MaxURLs
+		results.UnprobedURLs += len(requests) - urlprobe.MaxURLs
 		requests = requests[:urlprobe.MaxURLs]
 	}
 
@@ -445,6 +452,16 @@ func (c *Analyzer) probeContentURLs(results *Results) {
 	defer cancel()
 
 	probes := c.prober.Probe(ctx, requests)
+
+	// A URL the probes never got to ask is unchecked, like those the cap left
+	// out: reporting it would blame the message for a redirection to a port
+	// the probes refuse to follow.
+	for rawURL, probe := range probes {
+		if urlprobe.NotAttempted(probe.Err) {
+			results.UnprobedURLs++
+			delete(probes, rawURL)
+		}
+	}
 
 	for i := range results.Links {
 		if probe, ok := probes[results.Links[i].URL]; ok {

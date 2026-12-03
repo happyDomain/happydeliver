@@ -81,6 +81,10 @@ const (
 // internet.
 var ErrPrivateTarget = errors.New("destination address is not a public one")
 
+// ErrPortNotAllowed refuses a destination on another port than the standard
+// web ones, unless the prober was told to allow any.
+var ErrPortNotAllowed = errors.New("destination port is not a standard web one")
+
 // redirectTraceKey addresses the redirection trace carried by a probe's
 // context.
 type redirectTraceKey struct{}
@@ -131,6 +135,14 @@ func RedirectExhausted(err error) bool {
 	return errors.Is(err, errRedirectLoop) || errors.Is(err, errTooManyRedirects)
 }
 
+// NotAttempted reports whether an error means the URL was never asked
+// anything: it led to a port the probes do not knock on. Such a URL is
+// unchecked rather than unreachable, and must not be reported as a link that
+// did not answer.
+func NotAttempted(err error) bool {
+	return errors.Is(err, ErrPortNotAllowed)
+}
+
 // Answer is what one URL answered. It says nothing about what the URL was
 // found as: the same result describes a link, an image source or an
 // unsubscribe endpoint, which is what lets a URL appearing as several of them
@@ -162,6 +174,10 @@ type Prober struct {
 	// the public internet. It exists for the tests, which serve their fixtures
 	// from a loopback address; nothing else sets it.
 	AllowPrivateTargets bool
+
+	// AllowAnyPort lifts the restriction of the probes to ports 80 and 443,
+	// which keeps the instance from being used to scan the ports of a host.
+	AllowAnyPort bool
 
 	client *http.Client
 }
@@ -217,19 +233,21 @@ func (p *Prober) transport() *http.Transport {
 		Timeout:   30 * time.Second,
 		KeepAlive: 30 * time.Second,
 		Control: func(network, address string, _ syscall.RawConn) error {
-			if p.AllowPrivateTargets {
-				return nil
-			}
-
-			host, _, err := net.SplitHostPort(address)
+			host, port, err := net.SplitHostPort(address)
 			if err != nil {
 				return fmt.Errorf("%w: %s", ErrPrivateTarget, address)
 			}
 
 			// Control runs once the name has been resolved, so host is the
 			// literal address about to be connected to.
-			if !utils.IsPublicIPAddr(host) {
+			if !p.AllowPrivateTargets && !utils.IsPublicIPAddr(host) {
 				return fmt.Errorf("%w: %s", ErrPrivateTarget, host)
+			}
+
+			// The URL was vetted already, but a redirection is only seen
+			// here.
+			if !p.AllowAnyPort && !standardPort(port) {
+				return fmt.Errorf("%w: %s", ErrPortNotAllowed, port)
 			}
 
 			return nil
@@ -257,6 +275,29 @@ func Probeable(rawURL string) bool {
 	}
 
 	return parsed.Scheme == "http" || parsed.Scheme == "https"
+}
+
+// standardPort reports whether a port is one of the standard web ports.
+func standardPort(port string) bool {
+	return port == "80" || port == "443"
+}
+
+// PortAllowed reports whether the prober would connect to the port a URL
+// names, the one implied by its scheme when it names none. A URL it would not
+// connect to is better left out of the probes and reported as unchecked than
+// sent to fail on the dial.
+func (p *Prober) PortAllowed(rawURL string) bool {
+	if p.AllowAnyPort {
+		return true
+	}
+
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return false
+	}
+
+	port := parsed.Port()
+	return port == "" || standardPort(port)
 }
 
 // Probe fetches every request concurrently, bounded by

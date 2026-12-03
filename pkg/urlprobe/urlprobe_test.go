@@ -96,6 +96,7 @@ func TestProbeAllowsPrivateTargetsWhenTold(t *testing.T) {
 
 	prober := New(2 * time.Second)
 	prober.AllowPrivateTargets = true
+	prober.AllowAnyPort = true
 
 	answer := probe(t, prober, server.URL)
 
@@ -125,6 +126,7 @@ func TestProbeRecordsWhereTheChainWent(t *testing.T) {
 
 	prober := New(2 * time.Second)
 	prober.AllowPrivateTargets = true
+	prober.AllowAnyPort = true
 
 	answer := probe(t, prober, server.URL+"/start")
 
@@ -150,6 +152,7 @@ func TestProbeStopsALoop(t *testing.T) {
 
 	prober := New(2 * time.Second)
 	prober.AllowPrivateTargets = true
+	prober.AllowAnyPort = true
 
 	answer := probe(t, prober, server.URL+"/loop")
 
@@ -174,6 +177,7 @@ func TestProbeStopsAChainThatRunsTooLong(t *testing.T) {
 
 	prober := New(2 * time.Second)
 	prober.AllowPrivateTargets = true
+	prober.AllowAnyPort = true
 
 	answer := probe(t, prober, server.URL+"/start")
 
@@ -218,6 +222,7 @@ func TestProbeFallsBackToGET(t *testing.T) {
 
 			prober := New(2 * time.Second)
 			prober.AllowPrivateTargets = true
+			prober.AllowAnyPort = true
 
 			answer := probe(t, prober, server.URL)
 
@@ -247,6 +252,7 @@ func TestProbeAsksAgainWithoutTheRange(t *testing.T) {
 
 	prober := New(2 * time.Second)
 	prober.AllowPrivateTargets = true
+	prober.AllowAnyPort = true
 
 	answer := probe(t, prober, server.URL)
 
@@ -266,6 +272,7 @@ func TestProbeKeepsTheHEADWhenTold(t *testing.T) {
 
 	prober := New(2 * time.Second)
 	prober.AllowPrivateTargets = true
+	prober.AllowAnyPort = true
 
 	answers := prober.Probe(context.Background(), []Request{{URL: server.URL, Opts: Options{NoGETFallback: true}}})
 
@@ -297,6 +304,7 @@ func TestProbeKeepsTheHEADWhenTheGETFailsToo(t *testing.T) {
 
 	prober := New(2 * time.Second)
 	prober.AllowPrivateTargets = true
+	prober.AllowAnyPort = true
 
 	answer := probe(t, prober, server.URL)
 
@@ -324,5 +332,32 @@ func TestUseTransport(t *testing.T) {
 
 	if prober.client.Transport != replaced {
 		t.Error("the prober still dials through its own transport")
+	}
+}
+
+// TestProbeKeepsToTheStandardPorts checks the port restriction on the dial,
+// where it also catches a redirection leading to another port.
+func TestProbeKeepsToTheStandardPorts(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("a non-standard port was reached")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	prober := New(2 * time.Second)
+	prober.AllowPrivateTargets = true
+
+	if prober.PortAllowed(server.URL) {
+		t.Errorf("PortAllowed(%q) = true, want false", server.URL)
+	}
+	for _, rawURL := range []string{"http://example.com/", "https://example.com/", "http://example.com:80/", "https://example.com:443/"} {
+		if !prober.PortAllowed(rawURL) {
+			t.Errorf("PortAllowed(%q) = false, want true", rawURL)
+		}
+	}
+
+	answer := probe(t, prober, server.URL)
+	if !errors.Is(answer.Err, ErrPortNotAllowed) {
+		t.Errorf("Err = %v, want ErrPortNotAllowed", answer.Err)
 	}
 }

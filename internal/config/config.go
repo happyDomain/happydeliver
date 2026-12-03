@@ -80,8 +80,10 @@ type EmailConfig struct {
 
 // AnalysisConfig contains timeout and behavior settings for email analysis
 type AnalysisConfig struct {
-	DNSTimeout   time.Duration
-	HTTPTimeout  time.Duration
+	DNSTimeout  time.Duration
+	HTTPTimeout time.Duration
+	// ProbeAnyPort lets the URL probes reach any port, not only 80 and 443.
+	ProbeAnyPort bool
 	RBLs         []string
 	DNSWLs       []string
 	CheckAllIPs  bool   // Check all IPs found in headers, not just the first one
