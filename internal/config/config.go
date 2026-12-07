@@ -55,6 +55,9 @@ type Config struct {
 	DisableTestList  bool          // Disable the public test listing endpoint
 	DisableEmlUpload bool          // Disable the EML file upload endpoint
 	MaxMessageSize   int64         // Maximum size in bytes of a message, whether received over LMTP or uploaded as EML
+	// TrustedProxies lists the reverse proxies allowed to set client IP
+	// headers. Empty, the default, trusts none.
+	TrustedProxies []string
 }
 
 // DatabaseConfig contains database connection settings
@@ -203,6 +206,14 @@ func ConsolidateConfig() (opts *Config, err error) {
 	err = parseCLI(opts)
 	if err != nil {
 		return
+	}
+
+	// Make the client IP trust posture explicit: it decides whether the
+	// per-IP rate limit can be bypassed by forging a X-Forwarded-For header.
+	if len(opts.TrustedProxies) > 0 {
+		log.Printf("Trusting client IP headers from: %s\n", strings.Join(opts.TrustedProxies, ", "))
+	} else {
+		log.Println("No trusted proxy configured: X-Forwarded-For and X-Real-IP headers are ignored, clients are identified by their socket address. If happyDeliver runs behind a reverse proxy, declare it with -trusted-proxy.")
 	}
 
 	return

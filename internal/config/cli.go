@@ -31,6 +31,7 @@ import (
 func declareFlags(o *Config) {
 	flag.StringVar(&o.DevProxy, "dev", o.DevProxy, "Proxify traffic to this host for static assets")
 	flag.StringVar(&o.Bind, "bind", o.Bind, "Bind port/socket")
+	flag.Var(&ProxyList{&o.TrustedProxies}, "trusted-proxy", "Exact IP address (or CIDR block) of a reverse proxy allowed to set X-Forwarded-For/X-Real-IP; may be repeated or comma separated; use \"none\" to clear what a config file or the environment already set; empty (default) trusts no proxy")
 	flag.StringVar(&o.Database.Type, "database-type", o.Database.Type, "Select the database type between sqlite, postgres")
 	flag.StringVar(&o.Database.DSN, "database-dsn", o.Database.DSN, "Database DSN or path")
 	flag.StringVar(&o.Email.Domain, "domain", o.Email.Domain, "Domain used to receive emails")

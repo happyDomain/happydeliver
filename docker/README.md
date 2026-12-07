@@ -111,6 +111,7 @@ The container accepts these environment variables:
 
 - `HAPPYDELIVER_DOMAIN`: Email domain for test addresses (default: happydeliver.local)
 - `HAPPYDELIVER_RECEIVER_HOSTNAME`: Hostname used to filter `Authentication-Results` headers (see below)
+- `HAPPYDELIVER_TRUSTED_PROXY`: Exact address of the reverse proxy in front of the web interface, if any, so that its `X-Forwarded-For` is honoured. Unset, forwarded headers are ignored
 - `POSTFIX_CERT_FILE` / `POSTFIX_KEY_FILE`: TLS certificate and key paths for Postfix SMTP
 
 ### Receiver Hostname

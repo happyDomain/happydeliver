@@ -161,6 +161,20 @@ go build -o happyDeliver ./cmd/happyDeliver
 
 The server will start on `http://localhost:8080` by default.
 
+#### Behind a reverse proxy?
+
+happyDeliver ignores `X-Forwarded-For` unless you declare which proxies may set
+it, with `-trusted-proxy` (`HAPPYDELIVER_TRUSTED_PROXY`). Without it, every
+client behind your proxy shares the proxy address, and so a single rate
+limit.
+
+Give the exact address of the proxy (`127.0.0.1` for one on the same host, the
+proxy container address on a compose network), not the network it sits on:
+every listed address may claim any client IP. The option can be repeated or
+take a comma separated list, and `none` clears what a config file or the
+environment already set. A warning is logged when an undeclared peer sends a
+forwarded header.
+
 #### 3. Integrate with your existing e-mail setup
 
 It is expected your setup annotate the email with eg. opendkim, spamassassin, rspamd, ...

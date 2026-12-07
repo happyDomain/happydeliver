@@ -84,7 +84,14 @@ func RunServer(cfg *config.Config) error {
 	if os.Getenv("GIN_MODE") == "" {
 		gin.SetMode(gin.ReleaseMode)
 	}
-	router := gin.Default()
+	router := gin.New()
+
+	// Never let a caller pick the address it is rate limited under
+	if err := setupTrustedProxies(router, cfg); err != nil {
+		return err
+	}
+
+	router.Use(gin.Logger(), gin.Recovery(), warnUntrustedForwardedHeaders(cfg))
 
 	apiGroup := router.Group("/api")
 

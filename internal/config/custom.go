@@ -23,6 +23,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"net/url"
 	"strings"
 )
@@ -65,4 +66,104 @@ func (i *URL) Set(value string) error {
 
 	*i.URL = *u
 	return nil
+}
+
+// ProxyList is a flag.Value accumulating IP addresses and CIDR blocks, repeated
+// or comma separated since an environment variable can only be given once.
+// Entries are validated at startup, so that a typo fails instead of trusting
+// something else than what was written.
+//
+// The config file, the environment and the command line all feed the same
+// flag.Value, so a list could otherwise only be widened: `none` empties it.
+type ProxyList struct {
+	Values *[]string
+}
+
+func (p *ProxyList) String() string {
+	if p.Values == nil {
+		return ""
+	}
+
+	return strings.Join(*p.Values, ",")
+}
+
+func (p *ProxyList) Set(value string) error {
+	for item := range strings.SplitSeq(value, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+
+		if strings.EqualFold(item, "none") {
+			*p.Values = nil
+			continue
+		}
+
+		// happyDomain used to accept `local` (every private range): say what
+		// to write instead, for a config carried over from there.
+		if strings.EqualFold(item, "local") {
+			return fmt.Errorf("%q is not accepted: it would trust every private range, so any host on the same network could forge X-Forwarded-For. Give the exact address of your proxy instead (eg. the container IP, or 127.0.0.1 for a proxy on the same host)", item)
+		}
+
+		entry, err := canonicalProxyEntry(item)
+		if err != nil {
+			return err
+		}
+
+		*p.Values = append(*p.Values, entry)
+	}
+
+	return nil
+}
+
+// canonicalProxyEntry validates one entry and returns it in the form gin
+// matches against, so that the startup log says what is really trusted.
+//
+// Two inputs mean something else to gin than they look like, and are refused
+// rather than reinterpreted: a prefix with host bits set (`192.0.2.5/24`, a
+// whole subnet), and an IPv4-mapped IPv6 literal (`::ffff:192.0.2.1`, which
+// gin turns into `::/32`).
+func canonicalProxyEntry(item string) (string, error) {
+	if strings.Contains(item, "/") {
+		prefix, err := netip.ParsePrefix(item)
+		if err != nil {
+			return "", fmt.Errorf("%q is not a valid CIDR block: %w", item, err)
+		}
+
+		if masked := prefix.Masked(); masked != prefix {
+			return "", fmt.Errorf("%q has bits set outside its /%d prefix: write %q to trust the whole block, or %q to trust that single address", item, prefix.Bits(), masked, prefix.Addr())
+		}
+
+		if prefix.Addr().Is4In6() {
+			return "", fmt.Errorf("%q is an IPv4-mapped IPv6 block: write it as an IPv4 block instead", item)
+		}
+
+		return prefix.String(), nil
+	}
+
+	addr, err := netip.ParseAddr(item)
+	if err != nil {
+		return "", fmt.Errorf("%q is neither a valid IP address nor a CIDR block", item)
+	}
+
+	if addr.Is4In6() {
+		return "", fmt.Errorf("%q is an IPv4-mapped IPv6 address: write it as %q instead", item, addr.Unmap())
+	}
+
+	return addr.String(), nil
+}
+
+// ParsePrefixes turns entries validated by ProxyList into prefixes.
+func ParsePrefixes(entries []string) []netip.Prefix {
+	prefixes := make([]netip.Prefix, 0, len(entries))
+
+	for _, entry := range entries {
+		if prefix, err := netip.ParsePrefix(entry); err == nil {
+			prefixes = append(prefixes, prefix)
+		} else if addr, err := netip.ParseAddr(entry); err == nil {
+			prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
+		}
+	}
+
+	return prefixes
 }

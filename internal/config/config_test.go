@@ -190,6 +190,18 @@ func TestParseLine(t *testing.T) {
 		}
 	})
 
+	t.Run("trusted proxies from one environment variable", func(t *testing.T) {
+		c := DefaultConfig()
+		resetFlags(t, c)
+
+		if err := parseLine(c, "HAPPYDELIVER_TRUSTED_PROXY=10.0.0.0/8,192.0.2.1"); err != nil {
+			t.Fatalf("parseLine() error = %v", err)
+		}
+		if len(c.TrustedProxies) != 2 || c.TrustedProxies[0] != "10.0.0.0/8" || c.TrustedProxies[1] != "192.0.2.1" {
+			t.Errorf("TrustedProxies = %v, want [10.0.0.0/8 192.0.2.1]", c.TrustedProxies)
+		}
+	})
+
 	t.Run("empty value is ignored", func(t *testing.T) {
 		c := DefaultConfig()
 		resetFlags(t, c)
