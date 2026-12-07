@@ -95,6 +95,16 @@ func NewDNSAnalyzerWithResolver(timeout time.Duration, vmcRoots *x509.CertPool, 
 	return d
 }
 
+// BIMIAnyPort lets the BIMI assets be fetched from any port of a public host,
+// not only from 443.
+func (d *DNSAnalyzer) BIMIAnyPort(allow bool) {
+	if allow {
+		d.bimiHTTPClient = bimi.NewHTTPClientAnyPort(0)
+	} else {
+		d.bimiHTTPClient = bimi.NewHTTPClient(0)
+	}
+}
+
 // WithDomainInfo sets what the analyzer reads registrations with, and how
 // long it waits for one. A nil getter leaves registrations unread. Tests
 // hand over a fake; the default is happyDomain's lookup behind a cache.

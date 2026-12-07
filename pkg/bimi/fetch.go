@@ -44,10 +44,25 @@ const DefaultFetchTimeout = 30 * time.Second
 // follow a redirect away from HTTPS. A timeout of zero or less means
 // DefaultFetchTimeout.
 //
+// It only connects to port 443: the draft only asks for HTTPS URIs, which may
+// name another port, but every BIMI file is served on the standard one, and the
+// URLs are chosen by whoever publishes the record. NewHTTPClientAnyPort lifts
+// that restriction.
+//
 // It is exported because Validator.HTTPClient is: a caller that needs its own
 // transport settings should start from this client rather than from a bare one,
 // which would leave the fetches unguarded.
 func NewHTTPClient(timeout time.Duration) *http.Client {
+	return newHTTPClient(timeout, false)
+}
+
+// NewHTTPClientAnyPort is NewHTTPClient connecting to any port of a public
+// host, not only to 443.
+func NewHTTPClientAnyPort(timeout time.Duration) *http.Client {
+	return newHTTPClient(timeout, true)
+}
+
+func newHTTPClient(timeout time.Duration, anyPort bool) *http.Client {
 	if timeout <= 0 {
 		timeout = DefaultFetchTimeout
 	}
@@ -57,7 +72,7 @@ func NewHTTPClient(timeout time.Duration) *http.Client {
 	// configures, which a long-lived client contacting one host per analysed
 	// domain needs.
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.DialContext = safeDialContext
+	transport.DialContext = safeDialer(anyPort)
 
 	return &http.Client{
 		Timeout:       timeout,
@@ -110,13 +125,22 @@ func isPublicIP(ip net.IP) bool {
 	return true
 }
 
-// safeDialContext is used as the Transport's DialContext for BIMI asset
-// fetches. The URLs fetched (l= and a= tags) are attacker-controlled via DNS,
-// so every resolved address is checked against isPublicIP before connecting,
+// safeDialer returns the Transport's DialContext for BIMI asset fetches. The
+// URLs fetched (l= and a= tags) are attacker-controlled via DNS, so every resolved address is checked against isPublicIP before connecting,
 // preventing SSRF against internal/link-local/loopback services. The check is
 // done at dial time, on the addresses actually connected to, so it also
 // covers redirect targets and is not subject to a DNS-rebinding TOCTOU gap.
-func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+//
+// Unless anyPort is set, it also refuses any port but 443, the one BIMI files
+// are served on, so that a record cannot have the instance knock on every port
+// of a public host.
+func safeDialer(anyPort bool) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return safeDial(ctx, network, addr, anyPort)
+	}
+}
+
+func safeDial(ctx context.Context, network, addr string, anyPort bool) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
@@ -134,6 +158,10 @@ func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error
 			lastErr = fmt.Errorf("refusing to connect to non-public address %s", ip.IP)
 			continue
 		}
+		if !anyPort && port != httpsPort {
+			lastErr = fmt.Errorf("refusing to connect to port %s: this instance only fetches BIMI files on port %s", port, httpsPort)
+			continue
+		}
 		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), port))
 		if err == nil {
 			return conn, nil
@@ -145,6 +173,9 @@ func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error
 	}
 	return nil, lastErr
 }
+
+// httpsPort is the only port safeDialer connects to, unless told otherwise.
+const httpsPort = "443"
 
 // maxRedirects mirrors the cap the net/http package applies by default. That
 // default lives in its own CheckRedirect function, which setting ours replaces,

@@ -47,7 +47,41 @@ func TestNewHTTPClientRefusesNonPublicAddress(t *testing.T) {
 	}
 }
 
-// TestIsPublicIP covers the address filter safeDialContext applies before
+// TestSafeDialRefusesOtherPorts: the l= and a= tags are written by whoever
+// publishes the record, so a public host is only ever reached on the port
+// HTTPS is served on. The address is a literal, so no lookup is made, and the
+// refusal comes before any connection.
+func TestSafeDialRefusesOtherPorts(t *testing.T) {
+	for _, port := range []string{"22", "80", "8443"} {
+		conn, err := safeDial(context.Background(), "tcp", net.JoinHostPort("192.0.2.1", port), false)
+		if err == nil {
+			conn.Close()
+			t.Errorf("port %s: connected, want a refusal", port)
+			continue
+		}
+		if !strings.Contains(err.Error(), "refusing to connect to port "+port) {
+			t.Errorf("port %s: err = %v, want the port refused", port, err)
+		}
+	}
+}
+
+// TestSafeDialAnyPort: with anyPort, another port gets past the port check.
+// The context is cancelled beforehand, so the dial fails without reaching out.
+func TestSafeDialAnyPort(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	conn, err := safeDial(ctx, "tcp", net.JoinHostPort("192.0.2.1", "8443"), true)
+	if err == nil {
+		conn.Close()
+		t.Fatal("connected through a cancelled context")
+	}
+	if strings.Contains(err.Error(), "refusing to connect to port") {
+		t.Errorf("err = %v, want the port let through", err)
+	}
+}
+
+// TestIsPublicIP covers the address filter safeDial applies before
 // connecting. The l= and a= URLs are attacker-controlled through DNS, so every
 // range an internal service can sit in has to be refused, not only the RFC 1918
 // ones net.IP.IsPrivate knows about.

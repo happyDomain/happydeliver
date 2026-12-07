@@ -40,7 +40,7 @@ func declareFlags(o *Config) {
 	flag.StringVar(&o.Email.ReceiverHostname, "receiver-hostname", o.Email.ReceiverHostname, "Hostname used to filter Authentication-Results headers (defaults to os.Hostname())")
 	flag.DurationVar(&o.Analysis.DNSTimeout, "dns-timeout", o.Analysis.DNSTimeout, "Timeout when performing DNS query")
 	flag.DurationVar(&o.Analysis.HTTPTimeout, "http-timeout", o.Analysis.HTTPTimeout, "Timeout when performing HTTP query")
-	flag.BoolVar(&o.Analysis.ProbeAnyPort, "probe-any-port", o.Analysis.ProbeAnyPort, "Let the URL probes connect to any port of a public host, not only to 80 and 443")
+	flag.BoolVar(&o.Analysis.ProbeAnyPort, "probe-any-port", o.Analysis.ProbeAnyPort, "Let the URL probes and BIMI fetches connect to any port of a public host, not only to 80 and 443 (443 for BIMI)")
 	flag.Var(&StringArray{&o.Analysis.RBLs}, "rbl", "Append a RBL (use this option multiple time to append multiple RBLs)")
 	flag.BoolVar(&o.Analysis.CheckAllIPs, "check-all-ips", o.Analysis.CheckAllIPs, "Check all IPs found in email headers against RBLs (not just the first one)")
 	flag.StringVar(&o.Analysis.RspamdAPIURL, "rspamd-api-url", o.Analysis.RspamdAPIURL, "rspamd API URL for symbol descriptions (default: use embedded list)")

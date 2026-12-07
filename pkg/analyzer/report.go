@@ -123,12 +123,15 @@ func NewReportGenerator(opts GeneratorOptions) *ReportGenerator {
 	contentAnalyzer := content.NewAnalyzer(opts.HTTPTimeout)
 	contentAnalyzer.ProbeAnyPort(opts.ProbeAnyPort)
 
+	dnsAnalyzer := NewDNSAnalyzer(opts.DNSTimeout, opts.VMCRoots)
+	dnsAnalyzer.BIMIAnyPort(opts.ProbeAnyPort)
+
 	return &ReportGenerator{
 		authAnalyzer:       NewAuthenticationAnalyzer(opts.ReceiverHostname),
 		spamAnalyzer:       NewSpamAssassinAnalyzer(),
 		rspamdAnalyzer:     NewRspamdAnalyzer(symbols),
 		rspamdScanner:      rspamd.NewScanner(opts.RspamdScanURL, opts.HTTPTimeout, symbols),
-		dnsAnalyzer:        NewDNSAnalyzer(opts.DNSTimeout, opts.VMCRoots),
+		dnsAnalyzer:        dnsAnalyzer,
 		rblChecker:         NewRBLChecker(opts.DNSTimeout, opts.RBLs, opts.CheckAllIPs),
 		dnswlChecker:       NewDNSWLChecker(opts.DNSTimeout, opts.DNSWLs, opts.CheckAllIPs),
 		contentAnalyzer:    contentAnalyzer,
