@@ -1548,3 +1548,71 @@ func TestAlignmentScoreFollowsDMARCModes(t *testing.T) {
 		t.Errorf("score = %d, issues = %+v, want 0 and domain_misaligned naming aspf=s", score, issues)
 	}
 }
+
+func TestReceivedIP(t *testing.T) {
+	tests := map[string]struct {
+		value string
+		want  string
+	}{
+		"Postfix": {
+			value: "from mail.example.net (mail.example.net [192.0.2.1]) by mx.example.com (Postfix) with ESMTPS id 4ABCD; Fri, 4 Dec 2026 10:00:00 +0000",
+			want:  "192.0.2.1",
+		},
+		"Postfix, IPv6": {
+			value: "from mail.example.net (unknown [IPv6:2001:db8::1]) by mx.example.com (Postfix) with ESMTPS id 4ABCD",
+			want:  "2001:db8::1",
+		},
+		"Postfix, HELO address literal": {
+			value: "from [192.0.2.99] (unknown [203.0.113.5]) by mx.example.com (Postfix) with ESMTP id 4ABCD",
+			want:  "203.0.113.5",
+		},
+		"Postfix, HELO bracketed non-address": {
+			value: "from [foo] (unknown [203.0.113.5]) by mx.example.com (Postfix) with ESMTP id 4ABCD",
+			want:  "203.0.113.5",
+		},
+		"Postfix, HELO opening a comment": {
+			value: "from x([192.0.2.99] (unknown [203.0.113.5]) by mx.example.com (Postfix) with ESMTP id 4ABCD",
+			want:  "203.0.113.5",
+		},
+		"Postfix, HELO named by": {
+			value: "from by (unknown [203.0.113.5]) by mx.example.com (Postfix) with ESMTP id 4ABCD",
+			want:  "203.0.113.5",
+		},
+		"Gmail": {
+			value: "from mail.example.net (mail.example.net. [192.0.2.1]) by mx.example.com with ESMTPS id x (version=TLS1_3 cipher=TLS_AES_256_GCM_SHA384 bits=256/256)",
+			want:  "192.0.2.1",
+		},
+		"Exim": {
+			value: "from mail.example.net ([203.0.113.5] helo=[192.0.2.99]) by mx.example.com with esmtps id 1abc",
+			want:  "203.0.113.5",
+		},
+		"Exim, no reverse DNS": {
+			value: "from [203.0.113.5] (helo=[192.0.2.99]) by mx.example.com with esmtp id 1abc",
+			want:  "203.0.113.5",
+		},
+		"HELO comment": {
+			value: "from mail.example.net (HELO [192.0.2.99]) ([203.0.113.5]) by mx.example.com with ESMTP",
+			want:  "203.0.113.5",
+		},
+		"no comment": {
+			value: "from [192.0.2.50] by mail.example.com with ESMTPA id XYZ789; Tue, 02 Jan 2024 08:30:00 -0500",
+			want:  "192.0.2.50",
+		},
+		"address after by": {
+			value: "from localhost by mx.example.com ([192.0.2.7]) with ESMTP",
+			want:  "",
+		},
+		"by-first": {
+			value: "by mx.example.com (Postfix, from userid 0) id 4ABCD",
+			want:  "",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := receivedIP(tt.value); got != tt.want {
+				t.Errorf("receivedIP(%q) = %q, want %q", tt.value, got, tt.want)
+			}
+		})
+	}
+}

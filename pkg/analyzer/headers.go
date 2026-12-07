@@ -806,25 +806,15 @@ func (h *HeaderAnalyzer) parseReceivedHeader(receivedValue string) *model.Receiv
 		hop.Id = &id
 	}
 
-	// Extract IP address from parentheses after "from"
-	// Pattern: from hostname (anything [IPv4/IPv6])
-	ipRegex := regexp.MustCompile(`\[([^\]]+)\]`)
-	if matches := ipRegex.FindStringSubmatch(normalized); len(matches) > 1 {
-		ipStr := matches[1]
+	// Extract the address of the client the receiving MTA recorded
+	if ipStr := receivedIP(normalized); ipStr != "" {
+		hop.Ip = &ipStr
 
-		// Handle IPv6: prefix (some MTAs include this)
-		ipStr = strings.TrimPrefix(ipStr, "IPv6:")
-
-		// Check if it's a valid IP (IPv4 or IPv6)
-		if net.ParseIP(ipStr) != nil {
-			hop.Ip = &ipStr
-
-			// Perform reverse DNS lookup
-			if reverseNames, err := net.LookupAddr(ipStr); err == nil && len(reverseNames) > 0 {
-				// Remove trailing dot from PTR record
-				reverse := strings.TrimSuffix(reverseNames[0], ".")
-				hop.Reverse = &reverse
-			}
+		// Perform reverse DNS lookup
+		if reverseNames, err := net.LookupAddr(ipStr); err == nil && len(reverseNames) > 0 {
+			// Remove trailing dot from PTR record
+			reverse := strings.TrimSuffix(reverseNames[0], ".")
+			hop.Reverse = &reverse
 		}
 	}
 
@@ -845,6 +835,97 @@ func (h *HeaderAnalyzer) parseReceivedHeader(receivedValue string) *model.Receiv
 	hop.Tls = parseReceivedTLS(normalized)
 
 	return hop
+}
+
+// receivedAddrRegex finds the bracketed addresses in a Received comment.
+var receivedAddrRegex = regexp.MustCompile(`\[([^\]]+)\]`)
+
+// receivedIP returns the address of the client a Received header value
+// records, or "" when it records none that parses.
+//
+// The name after "from" is the HELO, the client's to choose. The address the
+// MTA saw is in the comments after it: "from <helo> (<rdns> [<ip>])" for
+// Postfix and Sendmail, "from <rdns> ([<ip>] helo=<helo>)" for Exim, hence
+// skipping what "helo=" or "HELO" introduces. The announced name is only a
+// fallback for the MTAs that write no comment.
+func receivedIP(value string) string {
+	name, comments, ok := receivedFromClause(value)
+	if !ok {
+		return ""
+	}
+
+	for _, comment := range comments {
+		for _, m := range receivedAddrRegex.FindAllStringSubmatchIndex(comment, -1) {
+			before := strings.ToLower(strings.TrimRight(comment[:m[0]], " "))
+			if strings.HasSuffix(before, "helo=") || strings.HasSuffix(before, "helo") {
+				continue
+			}
+
+			if ip := parseReceivedAddr(comment[m[2]:m[3]]); ip != "" {
+				return ip
+			}
+		}
+	}
+
+	if strings.HasPrefix(name, "[") && strings.HasSuffix(name, "]") {
+		return parseReceivedAddr(name[1 : len(name)-1])
+	}
+
+	return ""
+}
+
+// receivedFromClause splits the from clause of a Received header value into
+// the name announced by the client and the top-level comments that follow it,
+// up to the "by" clause. It reports false when the value has no from clause.
+func receivedFromClause(value string) (name string, comments []string, ok bool) {
+	normalized := strings.Join(strings.Fields(value), " ")
+	if len(normalized) < 5 || !strings.EqualFold(normalized[:5], "from ") {
+		return "", nil, false
+	}
+
+	// The announced name runs to the first space, whatever it holds: a
+	// parenthesis in it must not open a comment.
+	rest := normalized[5:]
+	name, rest, _ = strings.Cut(rest, " ")
+
+	depth, start := 0, 0
+	for i := 0; i < len(rest); i++ {
+		switch rest[i] {
+		case '(':
+			if depth == 0 {
+				start = i + 1
+			}
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+				if depth == 0 {
+					comments = append(comments, rest[start:i])
+				}
+			}
+		case ';':
+			if depth == 0 {
+				return name, comments, true
+			}
+		default:
+			if depth == 0 && (i == 0 || rest[i-1] == ' ') && len(rest)-i >= 3 && strings.EqualFold(rest[i:i+3], "by ") {
+				return name, comments, true
+			}
+		}
+	}
+
+	return name, comments, true
+}
+
+// parseReceivedAddr returns the IP address s gives, with the "IPv6:" prefix
+// some MTAs write dropped, or "" when s is not one.
+func parseReceivedAddr(s string) string {
+	s = strings.TrimPrefix(s, "IPv6:")
+	if net.ParseIP(s) == nil {
+		return ""
+	}
+
+	return s
 }
 
 // parseReceivedTLS extracts TLS connection details from a normalized Received header value.
