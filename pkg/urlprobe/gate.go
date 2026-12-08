@@ -117,19 +117,9 @@ func (g *Gate) acquire(ctx context.Context, host string, resolve resolver) (neti
 	}, nil
 }
 
-// gatedTransport is the one place the bounds of the Gate are enforced. Every
-// request a prober sends goes through its RoundTrip, each hop of a
-// redirection chain included, so every hop is counted against the domain it
-// reaches, not the one the message named.
-//
-// A request holds its slots for as long as it occupies a connection: from
-// before it is sent until its response body is closed. The client closes the
-// body of each hop before following a redirection, so a chain never holds
-// more than one slot at a time, and probeOnce closes the last one.
-//
-// The wait is bounded by the context of the request, which carries the budget
-// of the analysis alone: the timeouts of the network are left to the
-// transport, so that time spent queueing is not taken from the request.
+// gatedTransport enforces the Gate and the request budget on every request,
+// each redirection hop included, so a hop counts against where it lands rather
+// than against the URL the message named.
 //
 // A request holds its slots until its response body is closed. The wait is
 // bounded by the request context alone, so that queueing is not taken from the
@@ -142,6 +132,12 @@ type gatedTransport struct {
 }
 
 func (t *gatedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// The budget of the message is spent before waiting for a slot: a
+	// request it cannot afford must not hold up those of other analyses.
+	if !spendRequest(req.Context()) {
+		return nil, ErrBudgetExhausted
+	}
+
 	addr, release, err := t.gate.acquire(req.Context(), req.URL.Hostname(), t.resolve)
 	var waited gateError
 	if errors.As(err, &waited) {

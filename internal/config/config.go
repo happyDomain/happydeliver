@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"git.happydns.org/happyDeliver/pkg/bimi"
+	"git.happydns.org/happyDeliver/pkg/urlprobe"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
@@ -91,6 +92,10 @@ type AnalysisConfig struct {
 	HTTPTimeout time.Duration
 	// ProbeAnyPort lets the URL probes reach any port, not only 80 and 443.
 	ProbeAnyPort bool
+	// MaxProbeRequests caps the requests the URL probes of one message may
+	// send, redirections included; 0 lifts it.
+	MaxProbeRequests uint
+
 	RBLs         []string
 	DNSWLs       []string
 	CheckAllIPs  bool   // Check all IPs found in headers, not just the first one
@@ -162,11 +167,12 @@ func DefaultConfig() *Config {
 			ReceiverHostname:  getHostname(),
 		},
 		Analysis: AnalysisConfig{
-			DNSTimeout:  5 * time.Second,
-			HTTPTimeout: 10 * time.Second,
-			RBLs:        []string{},
-			DNSWLs:      []string{},
-			CheckAllIPs: false, // By default, only check the first IP
+			DNSTimeout:       5 * time.Second,
+			HTTPTimeout:      10 * time.Second,
+			MaxProbeRequests: urlprobe.DefaultMaxRequests,
+			RBLs:             []string{},
+			DNSWLs:           []string{},
+			CheckAllIPs:      false, // By default, only check the first IP
 			Blacklist: BlacklistConfig{
 				Warmup:         false, // Opt-in: warming downloads other people's feeds
 				WarmupInterval: DefaultBlacklistWarmupInterval,

@@ -1113,6 +1113,7 @@ func TestAnalyzeContentLeavesUnattemptedProbesUnchecked(t *testing.T) {
 	// answer.
 	for name, err := range map[string]error{
 		"busy":             urlprobe.ErrBusy,
+		"budget exhausted": urlprobe.ErrBudgetExhausted,
 		"port not allowed": urlprobe.ErrPortNotAllowed,
 	} {
 		t.Run(name, func(t *testing.T) {

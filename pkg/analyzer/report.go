@@ -86,6 +86,10 @@ type GeneratorOptions struct {
 	// ProbeAnyPort lets the URL probes reach any port, not only 80 and 443.
 	ProbeAnyPort bool
 
+	// MaxProbeRequests caps the requests the URL probes of one message may
+	// send; 0 lifts it.
+	MaxProbeRequests uint
+
 	// RBLs and DNSWLs are the block and allow lists to query. Empty means the
 	// built-in sets.
 	RBLs   []string
@@ -122,6 +126,7 @@ func NewReportGenerator(opts GeneratorOptions) *ReportGenerator {
 
 	contentAnalyzer := content.NewAnalyzer(opts.HTTPTimeout)
 	contentAnalyzer.ProbeAnyPort(opts.ProbeAnyPort)
+	contentAnalyzer.LimitProbeRequests(opts.MaxProbeRequests)
 
 	dnsAnalyzer := NewDNSAnalyzer(opts.DNSTimeout, opts.VMCRoots)
 	dnsAnalyzer.BIMIAnyPort(opts.ProbeAnyPort)

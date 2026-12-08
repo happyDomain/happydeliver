@@ -50,6 +50,7 @@ func NewEmailAnalyzer(cfg *config.Config) *EmailAnalyzer {
 		DNSTimeout:        cfg.Analysis.DNSTimeout,
 		HTTPTimeout:       cfg.Analysis.HTTPTimeout,
 		ProbeAnyPort:      cfg.Analysis.ProbeAnyPort,
+		MaxProbeRequests:  cfg.Analysis.MaxProbeRequests,
 		RBLs:              cfg.Analysis.RBLs,
 		DNSWLs:            cfg.Analysis.DNSWLs,
 		CheckAllIPs:       cfg.Analysis.CheckAllIPs,

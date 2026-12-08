@@ -75,6 +75,12 @@ func (c *Analyzer) ProbeAnyPort(allow bool) {
 	c.prober.AllowAnyPort = allow
 }
 
+// LimitProbeRequests caps the requests the probes of one message may send;
+// 0 lifts it.
+func (c *Analyzer) LimitProbeRequests(n uint) {
+	c.prober.MaxRequests = n
+}
+
 // Results represents content analysis results
 type Results struct {
 	IsMultipart      bool

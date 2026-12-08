@@ -76,6 +76,10 @@ const (
 	// work they can ask for has to be bounded; what is left out is reported
 	// rather than passed off as checked.
 	MaxURLs = 100
+	// DefaultMaxRequests is the default of Prober.MaxRequests. A message
+	// needing more requests to be checked in full is not a mailing anyone
+	// sends.
+	DefaultMaxRequests = 100
 	// budget caps how long the whole fetching pass may take, however
 	// many URLs it has left. Without it, a message full of links pointing at
 	// servers that never answer holds an analysis for as long as they care to
@@ -95,6 +99,10 @@ var ErrPortNotAllowed = errors.New("destination port is not a standard web one")
 // held every slot, of the process or of the URL's domain, until the budget of
 // this one ran out.
 var ErrBusy = errors.New("too many probes running, this one was not started")
+
+// ErrBudgetExhausted reports a URL left unfetched, or a redirection left
+// unfollowed, because the message had spent the requests it is allowed.
+var ErrBudgetExhausted = errors.New("the requests allowed to one message are spent, this one was not sent")
 
 // redirectTraceKey addresses the redirection trace carried by a probe's
 // context.
@@ -147,11 +155,12 @@ func RedirectExhausted(err error) bool {
 }
 
 // NotAttempted reports whether an error means the URL was never asked
-// anything: the probes had no room for it, or it led to a port they do not
-// knock on. Such a URL is unchecked rather than unreachable, and must not be
-// reported as a link that did not answer.
+// anything: the probes had no room for it, the message had spent its
+// requests, or it led to a port they do not knock on. Such a URL is
+// unchecked rather than unreachable, and must not be reported as a link that
+// did not answer.
 func NotAttempted(err error) bool {
-	return errors.Is(err, ErrBusy) || errors.Is(err, ErrPortNotAllowed)
+	return errors.Is(err, ErrBusy) || errors.Is(err, ErrBudgetExhausted) || errors.Is(err, ErrPortNotAllowed)
 }
 
 // Answer is what one URL answered. It says nothing about what the URL was
@@ -192,6 +201,11 @@ type Prober struct {
 	// which keeps the instance from being used to scan the ports of a host.
 	AllowAnyPort bool
 
+	// MaxRequests caps the requests one call to Probe may send, each
+	// redirection and GET fallback counting as one: MaxURLs alone bounds what
+	// a message names, not what it costs. 0 lifts it.
+	MaxRequests uint
+
 	// lookup resolves a host to its addresses, best first. Tests replace it.
 	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
 
@@ -204,7 +218,8 @@ type Prober struct {
 // bounded by nothing else until given the Gate of its process (see UseGate).
 func New(timeout time.Duration) *Prober {
 	prober := &Prober{
-		Timeout: timeout,
+		Timeout:     timeout,
+		MaxRequests: DefaultMaxRequests,
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		},
@@ -401,13 +416,14 @@ func (p *Prober) PortAllowed(rawURL string) bool {
 }
 
 // Probe fetches every request, concurrency of them at a time, and returns the
-// result of each URL. The bounds shared with the other analyses, those of the
-// Gate of the prober, are enforced on each request by the transport (see
-// gatedTransport); ctx is the budget of this pass, and a URL still waiting
-// for a slot when it ends is answered ErrBusy. Callers hand it distinct URLs,
+// result of each URL. ctx bounds the whole pass: a URL still waiting for a slot
+// of the Gate when it ends is answered ErrBusy. Callers hand it distinct URLs,
 // so a URL written twenty times in a message is fetched once.
 func (p *Prober) Probe(ctx context.Context, requests []Request) map[string]Answer {
 	probes := make([]Answer, len(requests))
+	if p.MaxRequests > 0 {
+		ctx = withRequestBudget(ctx, int64(p.MaxRequests))
+	}
 
 	var group errgroup.Group
 	group.SetLimit(concurrency)
@@ -451,7 +467,9 @@ func (p *Prober) probeOne(ctx context.Context, urlStr string, opts Options) Answ
 			fallback = p.probeOnce(ctx, http.MethodGet, urlStr, false)
 		}
 
-		if fallback.Err == nil {
+		// A GET that was never sent leaves the question open: the refusal
+		// of the HEAD alone would read as a dead link.
+		if fallback.Err == nil || NotAttempted(fallback.Err) {
 			return fallback
 		}
 	}
