@@ -63,7 +63,7 @@ func RunServer(cfg *config.Config) error {
 	defer cleanupSvc.Stop()
 
 	// Shared by HTTP and LMTP, for the bounds to hold across both
-	probes := urlprobe.NewGate(urlprobe.MaxConcurrentProbes, urlprobe.MaxConcurrentProbesPerDomain)
+	probes := urlprobe.NewGate(urlprobe.MaxConcurrentProbes, urlprobe.MaxConcurrentProbesPerDomain, urlprobe.MaxConcurrentProbesPerAddress)
 
 	// Start LMTP server in background
 	go func() {

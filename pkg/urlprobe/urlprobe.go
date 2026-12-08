@@ -41,6 +41,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -190,6 +191,9 @@ type Prober struct {
 	// which keeps the instance from being used to scan the ports of a host.
 	AllowAnyPort bool
 
+	// lookup resolves a host to its addresses, best first. Tests replace it.
+	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
+
 	client *http.Client
 	// gated is the transport of client, through which every request goes.
 	gated *gatedTransport
@@ -198,8 +202,13 @@ type Prober struct {
 // New returns a prober whose every request is bounded by timeout. It is
 // bounded by nothing else until given the Gate of its process (see UseGate).
 func New(timeout time.Duration) *Prober {
-	prober := &Prober{Timeout: timeout}
-	prober.gated = &gatedTransport{next: prober.transport()}
+	prober := &Prober{
+		Timeout: timeout,
+		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		},
+	}
+	prober.gated = &gatedTransport{next: prober.transport(), resolve: prober.resolve}
 	prober.client = &http.Client{
 		CheckRedirect: traceRedirect,
 		Transport:     prober.gated,
@@ -276,8 +285,16 @@ func (p *Prober) transport() *http.Transport {
 	}
 
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.DialContext = dialer.DialContext
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		return dialer.DialContext(ctx, network, pinnedDialAddress(ctx, address))
+	}
 	transport.ResponseHeaderTimeout = p.Timeout
+
+	// A reused connection goes to the address the host resolved to the first
+	// time, while the Gate counts the request against the one it resolves to
+	// now: a name changing its answer would get its requests counted anywhere
+	// but where they land.
+	transport.DisableKeepAlives = true
 
 	// The cloned transport reads HTTP_PROXY and friends. A proxy would be the
 	// address dialled, so the guard above would vet the proxy instead of the
@@ -285,6 +302,66 @@ func (p *Prober) transport() *http.Transport {
 	transport.Proxy = nil
 
 	return transport
+}
+
+// resolve picks the address a request to host is counted against and connects
+// to: the first public one, in the resolver's RFC 6724 order. Without any, the
+// first one is kept for the dial to refuse.
+//
+// No fallback onto the next address: a name could otherwise list one refusing
+// at once before the one it targets, and be counted against the first.
+func (p *Prober) resolve(ctx context.Context, host string) (netip.Addr, error) {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.Unmap(), nil
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, p.Timeout)
+	defer cancel()
+
+	addrs, err := p.lookup(ctx, host)
+	if err == nil && len(addrs) == 0 {
+		err = &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	if err != nil {
+		return netip.Addr{}, &net.OpError{Op: "dial", Net: "tcp", Err: err}
+	}
+
+	for _, addr := range addrs {
+		if addr = addr.Unmap(); p.AllowPrivateTargets || utils.IsPublicIPAddr(addr.String()) {
+			return addr, nil
+		}
+	}
+
+	return addrs[0].Unmap(), nil
+}
+
+type pinnedAddressKey struct{}
+
+type pinnedAddress struct {
+	host string
+	addr netip.Addr
+}
+
+// withPinnedAddress has the dial of a request to host connect to addr.
+func withPinnedAddress(ctx context.Context, host string, addr netip.Addr) context.Context {
+	return context.WithValue(ctx, pinnedAddressKey{}, pinnedAddress{host: host, addr: addr})
+}
+
+// pinnedDialAddress returns the address to dial for address: the one the Gate
+// counted the request against, when the context carries it. A dial context
+// keeps the values of the request that asked for it.
+func pinnedDialAddress(ctx context.Context, address string) string {
+	pin, ok := ctx.Value(pinnedAddressKey{}).(pinnedAddress)
+	if !ok {
+		return address
+	}
+
+	host, port, err := net.SplitHostPort(address)
+	if err != nil || !strings.EqualFold(host, pin.host) {
+		return address
+	}
+
+	return net.JoinHostPort(pin.addr.String(), port)
 }
 
 // Probeable reports whether a URL designates something the analyzer can
@@ -417,10 +494,9 @@ func (p *Prober) probeOnce(ctx context.Context, method, urlStr string, byteRange
 	}
 	defer resp.Body.Close()
 
-	// A server ignoring the Range header answers with the whole document.
-	// Reading a bounded prefix lets the connection go back to the pool without
-	// downloading it, and the deadline keeps a server dripping it byte by
-	// byte from holding the probe for the rest of the budget.
+	// A server ignoring the Range header answers with the whole document: read
+	// a bounded prefix only, and do not let a server dripping it byte by byte
+	// hold the probe for the rest of the budget.
 	stop := time.AfterFunc(p.Timeout, cancel)
 	io.Copy(io.Discard, io.LimitReader(resp.Body, bodyLimit))
 	stop.Stop()

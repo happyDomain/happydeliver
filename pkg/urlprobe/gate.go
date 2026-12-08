@@ -23,9 +23,11 @@ package urlprobe
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 
@@ -41,50 +43,76 @@ import (
 // full.
 const MaxConcurrentProbesPerDomain = 2
 
-// Gate holds the probes of a whole process to its bounds: total requests in
-// flight, and requests in flight to any one domain. The probers of every
-// analyzer the process builds must share one Gate for the bounds to hold
-// however many analyzers there are. A nil Gate bounds nothing, which suits a
-// process analysing a single message.
+// MaxConcurrentProbesPerAddress is what a server passes to NewGate to bound
+// the requests in flight to one IP address, which more domains or an address
+// literal would otherwise get around. It is looser than the bound of a domain
+// since unrelated sites share CDN or hosting addresses.
+const MaxConcurrentProbesPerAddress = 4
+
+// Gate bounds the requests in flight of every prober sharing it: in total, per
+// domain and per IP address. A nil Gate bounds nothing.
 type Gate struct {
-	slots   *semaphore.Weighted
-	domains *domainLimiter
+	slots     *semaphore.Weighted
+	domains   *keyedLimiter
+	addresses *keyedLimiter
 }
 
-// NewGate returns a Gate letting total requests be in flight at once, no more
-// than perDomain of them to the same registrable domain.
-func NewGate(total, perDomain int64) *Gate {
+func NewGate(total, perDomain, perAddress int64) *Gate {
 	return &Gate{
-		slots:   semaphore.NewWeighted(total),
-		domains: newDomainLimiter(perDomain),
+		slots:     semaphore.NewWeighted(total),
+		domains:   newKeyedLimiter(perDomain),
+		addresses: newKeyedLimiter(perAddress),
 	}
 }
 
-// acquire waits for a slot of the domain of host, then for a slot of the
-// process, or for ctx to end. On success the returned function gives both
-// back.
+// resolver turns a host into the one address a request to it will connect to.
+type resolver func(ctx context.Context, host string) (netip.Addr, error)
+
+// gateError reports a request that got no slot, and never reached the network.
+type gateError struct{ err error }
+
+func (e gateError) Error() string { return e.err.Error() }
+func (e gateError) Unwrap() error { return e.err }
+
+// acquire waits for a slot of the domain of host, of the address it resolves
+// to, then of the process. It returns that address, invalid for a nil Gate,
+// and the function giving the slots back.
 //
-// In that order, a request queued behind a slow domain holds nothing the
-// requests to other domains are waiting for. Each request holds at most one
-// slot of each kind, always taken in the same order, so no two of them can
-// wait on each other.
-func (g *Gate) acquire(ctx context.Context, host string) (func(), error) {
+// In that order, a request queued behind a slow domain or server holds nothing
+// the requests to other ones wait for, and slots always taken in the same
+// order cannot deadlock. A failure to resolve is returned as is, being what
+// the URL answered, rather than as a gateError.
+func (g *Gate) acquire(ctx context.Context, host string, resolve resolver) (netip.Addr, func(), error) {
 	if g == nil {
-		return func() {}, nil
+		return netip.Addr{}, func() {}, nil
 	}
 
 	releaseDomain, err := g.domains.acquire(ctx, domainKey(host))
 	if err != nil {
-		return nil, err
+		return netip.Addr{}, nil, gateError{err}
+	}
+
+	addr, err := resolve(ctx, host)
+	if err != nil {
+		releaseDomain()
+		return netip.Addr{}, nil, err
+	}
+
+	releaseAddress, err := g.addresses.acquire(ctx, addr.String())
+	if err != nil {
+		releaseDomain()
+		return netip.Addr{}, nil, gateError{err}
 	}
 
 	if err := g.slots.Acquire(ctx, 1); err != nil {
+		releaseAddress()
 		releaseDomain()
-		return nil, err
+		return netip.Addr{}, nil, gateError{err}
 	}
 
-	return func() {
+	return addr, func() {
 		g.slots.Release(1)
+		releaseAddress()
 		releaseDomain()
 	}, nil
 }
@@ -102,15 +130,28 @@ func (g *Gate) acquire(ctx context.Context, host string) (func(), error) {
 // The wait is bounded by the context of the request, which carries the budget
 // of the analysis alone: the timeouts of the network are left to the
 // transport, so that time spent queueing is not taken from the request.
+//
+// A request holds its slots until its response body is closed. The wait is
+// bounded by the request context alone, so that queueing is not taken from the
+// network timeouts. The dial is pinned to the address the request was counted
+// against, so that it cannot land elsewhere.
 type gatedTransport struct {
-	next http.RoundTripper
-	gate *Gate
+	next    http.RoundTripper
+	gate    *Gate
+	resolve resolver
 }
 
 func (t *gatedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	release, err := t.gate.acquire(req.Context(), req.URL.Hostname())
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrBusy, err)
+	addr, release, err := t.gate.acquire(req.Context(), req.URL.Hostname(), t.resolve)
+	var waited gateError
+	if errors.As(err, &waited) {
+		return nil, fmt.Errorf("%w: %w", ErrBusy, waited.err)
+	} else if err != nil {
+		return nil, err
+	}
+
+	if addr.IsValid() {
+		req = req.WithContext(withPinnedAddress(req.Context(), req.URL.Hostname(), addr))
 	}
 
 	resp, err := t.next.RoundTrip(req)
@@ -136,33 +177,32 @@ func (b *releasingBody) Close() error {
 	return err
 }
 
-// domainLimiter hands out a bounded number of slots per domain. A domain
-// holds an entry only while someone holds or awaits one of its slots, so the
-// map does not grow with every domain ever probed.
-type domainLimiter struct {
+// keyedLimiter hands out a bounded number of slots per key. A key is forgotten
+// once nobody holds or awaits its slots, so the map does not grow forever.
+type keyedLimiter struct {
 	limit int64
 
-	mu      sync.Mutex
-	domains map[string]*domainSlot
+	mu   sync.Mutex
+	keys map[string]*keySlot
 }
 
-type domainSlot struct {
+type keySlot struct {
 	slots *semaphore.Weighted
 	users int
 }
 
-func newDomainLimiter(limit int64) *domainLimiter {
-	return &domainLimiter{limit: limit, domains: make(map[string]*domainSlot)}
+func newKeyedLimiter(limit int64) *keyedLimiter {
+	return &keyedLimiter{limit: limit, keys: make(map[string]*keySlot)}
 }
 
-// acquire waits for a slot of domain, or for ctx to end. On success the
-// returned function gives the slot back.
-func (l *domainLimiter) acquire(ctx context.Context, domain string) (func(), error) {
+// acquire waits for a slot of key, or for ctx to end. On success the returned
+// function gives the slot back.
+func (l *keyedLimiter) acquire(ctx context.Context, key string) (func(), error) {
 	l.mu.Lock()
-	slot, ok := l.domains[domain]
+	slot, ok := l.keys[key]
 	if !ok {
-		slot = &domainSlot{slots: semaphore.NewWeighted(l.limit)}
-		l.domains[domain] = slot
+		slot = &keySlot{slots: semaphore.NewWeighted(l.limit)}
+		l.keys[key] = slot
 	}
 	slot.users++
 	l.mu.Unlock()
@@ -171,7 +211,7 @@ func (l *domainLimiter) acquire(ctx context.Context, domain string) (func(), err
 		l.mu.Lock()
 		slot.users--
 		if slot.users == 0 {
-			delete(l.domains, domain)
+			delete(l.keys, key)
 		}
 		l.mu.Unlock()
 	}

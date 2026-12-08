@@ -28,6 +28,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -343,7 +344,7 @@ func TestUseTransport(t *testing.T) {
 // gatedProber returns a prober allowed to reach the test servers, held to a
 // Gate of its own so that no test sees the slots another one holds.
 func gatedProber(timeout time.Duration) (*Prober, *Gate) {
-	gate := NewGate(MaxConcurrentProbes, MaxConcurrentProbesPerDomain)
+	gate := NewGate(MaxConcurrentProbes, MaxConcurrentProbesPerDomain, MaxConcurrentProbesPerAddress)
 
 	prober := New(timeout)
 	prober.AllowPrivateTargets = true
@@ -438,11 +439,10 @@ func TestDomainKey(t *testing.T) {
 	}
 }
 
-// TestDomainLimiter checks that a domain gets no more than its slots, that
-// another domain is not held up by it, and that a domain nobody uses any more
-// is forgotten.
-func TestDomainLimiter(t *testing.T) {
-	limiter := newDomainLimiter(2)
+// TestKeyedLimiter checks that a key gets no more than its slots, that another
+// key is not held up by it, and that a key nobody uses any more is forgotten.
+func TestKeyedLimiter(t *testing.T) {
+	limiter := newKeyedLimiter(2)
 	ctx := context.Background()
 
 	first, err := limiter.acquire(ctx, "example.com")
@@ -471,7 +471,7 @@ func TestDomainLimiter(t *testing.T) {
 	second()
 
 	limiter.mu.Lock()
-	left := len(limiter.domains)
+	left := len(limiter.keys)
 	limiter.mu.Unlock()
 	if left != 0 {
 		t.Errorf("%d domains still tracked, want none", left)
@@ -546,7 +546,7 @@ func waitForDomainUsers(t *testing.T, gate *Gate, host string, n int) {
 
 	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 		gate.domains.mu.Lock()
-		slot := gate.domains.domains[domainKey(host)]
+		slot := gate.domains.keys[domainKey(host)]
 		users := 0
 		if slot != nil {
 			users = slot.users
@@ -675,7 +675,7 @@ func TestProbeRedirectionHoldsOneSlotAtATime(t *testing.T) {
 	prober := New(2 * time.Second)
 	prober.AllowPrivateTargets = true
 	prober.AllowAnyPort = true
-	prober.UseGate(NewGate(1, 1))
+	prober.UseGate(NewGate(1, 1, 1))
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -689,9 +689,15 @@ func TestProbeRedirectionHoldsOneSlotAtATime(t *testing.T) {
 // TestNilGateBoundsNothing checks that a prober given no Gate probes at once.
 func TestNilGateBoundsNothing(t *testing.T) {
 	var gate *Gate
-	release, err := gate.acquire(context.Background(), "example.com")
+	addr, release, err := gate.acquire(context.Background(), "example.com", func(context.Context, string) (netip.Addr, error) {
+		t.Error("a nil Gate resolved the host")
+		return netip.Addr{}, nil
+	})
 	if err != nil {
 		t.Fatalf("a nil Gate refused a request: %v", err)
+	}
+	if addr.IsValid() {
+		t.Errorf("a nil Gate pinned the request to %s", addr)
 	}
 	release()
 }
