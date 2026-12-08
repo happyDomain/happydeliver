@@ -36,6 +36,7 @@ import (
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/storage"
 	"git.happydns.org/happyDeliver/pkg/analyzer"
+	"git.happydns.org/happyDeliver/pkg/urlprobe"
 )
 
 // EmailReceiver handles incoming emails from the MTA
@@ -52,6 +53,11 @@ func NewEmailReceiver(store storage.Storage, cfg *config.Config) *EmailReceiver 
 		config:   cfg,
 		analyzer: analyzer.NewEmailAnalyzer(cfg),
 	}
+}
+
+// LimitProbes holds the URL probes of the analyses to the bounds of gate.
+func (r *EmailReceiver) LimitProbes(gate *urlprobe.Gate) {
+	r.analyzer.LimitProbes(gate)
 }
 
 // ProcessEmail reads an email from the reader, analyzes it, and stores the results

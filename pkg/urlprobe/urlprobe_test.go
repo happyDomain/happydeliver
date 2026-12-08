@@ -25,8 +25,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 )
@@ -330,8 +332,62 @@ func TestUseTransport(t *testing.T) {
 
 	prober.UseTransport(replaced)
 
-	if prober.client.Transport != replaced {
+	// The replacement is still wrapped by the bounds of the process, which
+	// have to hold whatever carries the requests.
+	gated, ok := prober.client.Transport.(*gatedTransport)
+	if !ok || gated.next != replaced {
 		t.Error("the prober still dials through its own transport")
+	}
+}
+
+// gatedProber returns a prober allowed to reach the test servers, held to a
+// Gate of its own so that no test sees the slots another one holds.
+func gatedProber(timeout time.Duration) (*Prober, *Gate) {
+	gate := NewGate(MaxConcurrentProbes, MaxConcurrentProbesPerDomain)
+
+	prober := New(timeout)
+	prober.AllowPrivateTargets = true
+	prober.AllowAnyPort = true
+	prober.UseGate(gate)
+
+	return prober, gate
+}
+
+// TestProbeWaitsForAGlobalSlot checks the bound shared by every analysis: a
+// probe finding every slot taken waits for one, and gives up without
+// connecting once the budget of its analysis runs out.
+func TestProbeWaitsForAGlobalSlot(t *testing.T) {
+	var hits int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	prober, gate := gatedProber(2 * time.Second)
+
+	// Other analyses hold every slot.
+	if err := gate.slots.Acquire(context.Background(), MaxConcurrentProbes); err != nil {
+		t.Fatal(err)
+	}
+	release := func() { gate.slots.Release(MaxConcurrentProbes) }
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	answer := prober.Probe(ctx, []Request{{URL: server.URL}})[server.URL]
+	release()
+
+	if !errors.Is(answer.Err, ErrBusy) {
+		t.Errorf("Err = %v, want ErrBusy", answer.Err)
+	}
+	if hits != 0 {
+		t.Errorf("server was hit %d times, want none", hits)
+	}
+
+	// With the slots free again, the same URL is fetched.
+	if answer := probe(t, prober, server.URL); answer.Status != http.StatusOK {
+		t.Errorf("Status = %d, want 200 (err: %v)", answer.Status, answer.Err)
 	}
 }
 
@@ -360,4 +416,282 @@ func TestProbeKeepsToTheStandardPorts(t *testing.T) {
 	if !errors.Is(answer.Err, ErrPortNotAllowed) {
 		t.Errorf("Err = %v, want ErrPortNotAllowed", answer.Err)
 	}
+}
+
+// TestDomainKey checks what the requests to a host are counted under.
+func TestDomainKey(t *testing.T) {
+	tests := map[string]string{
+		"example.com":           "example.com",
+		"www.example.com":       "example.com",
+		"a.b.c.example.co.uk":   "example.co.uk",
+		"WWW.Example.COM.":      "example.com",
+		"192.0.2.1":             "192.0.2.1",
+		"2001:db8::1":           "2001:db8::1",
+		"click.example.net":     "example.net",
+		"tracker.example.co.uk": "example.co.uk",
+	}
+
+	for host, want := range tests {
+		if got := domainKey(host); got != want {
+			t.Errorf("domainKey(%q) = %q, want %q", host, got, want)
+		}
+	}
+}
+
+// TestDomainLimiter checks that a domain gets no more than its slots, that
+// another domain is not held up by it, and that a domain nobody uses any more
+// is forgotten.
+func TestDomainLimiter(t *testing.T) {
+	limiter := newDomainLimiter(2)
+	ctx := context.Background()
+
+	first, err := limiter.acquire(ctx, "example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := limiter.acquire(ctx, "example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	short, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	if _, err := limiter.acquire(short, "example.com"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("third slot of example.com: err = %v, want a timeout", err)
+	}
+
+	other, err := limiter.acquire(ctx, "example.org")
+	if err != nil {
+		t.Errorf("example.org was held up by example.com: %v", err)
+	} else {
+		other()
+	}
+
+	first()
+	second()
+
+	limiter.mu.Lock()
+	left := len(limiter.domains)
+	limiter.mu.Unlock()
+	if left != 0 {
+		t.Errorf("%d domains still tracked, want none", left)
+	}
+}
+
+// TestProbeBoundsTheRequestsToOneDomain checks the bound end to end: however
+// many URLs of one host a message carries, no more than
+// MaxConcurrentProbesPerDomain requests reach it at once.
+func TestProbeBoundsTheRequestsToOneDomain(t *testing.T) {
+	var mu sync.Mutex
+	var current, peak int
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		current++
+		peak = max(peak, current)
+		mu.Unlock()
+
+		time.Sleep(20 * time.Millisecond)
+
+		mu.Lock()
+		current--
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	prober, _ := gatedProber(5 * time.Second)
+
+	var requests []Request
+	for i := range 12 {
+		requests = append(requests, Request{URL: fmt.Sprintf("%s/%d", server.URL, i)})
+	}
+
+	for url, answer := range prober.Probe(context.Background(), requests) {
+		if answer.Status != http.StatusOK {
+			t.Errorf("%s: Status = %d, want 200 (err: %v)", url, answer.Status, answer.Err)
+		}
+	}
+
+	if peak > MaxConcurrentProbesPerDomain {
+		t.Errorf("%d requests reached the host at once, want at most %d", peak, MaxConcurrentProbesPerDomain)
+	}
+}
+
+// holdDomain takes every slot of the domain host is counted under, as the
+// probes of other analyses would, and returns what gives them back.
+func holdDomain(t *testing.T, gate *Gate, host string) func() {
+	t.Helper()
+
+	var releases []func()
+	for range MaxConcurrentProbesPerDomain {
+		release, err := gate.domains.acquire(context.Background(), domainKey(host))
+		if err != nil {
+			t.Fatal(err)
+		}
+		releases = append(releases, release)
+	}
+
+	return func() {
+		for _, release := range releases {
+			release()
+		}
+	}
+}
+
+// waitForDomainUsers waits until n requests hold or await a slot of the
+// domain host is counted under.
+func waitForDomainUsers(t *testing.T, gate *Gate, host string, n int) {
+	t.Helper()
+
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		gate.domains.mu.Lock()
+		slot := gate.domains.domains[domainKey(host)]
+		users := 0
+		if slot != nil {
+			users = slot.users
+		}
+		gate.domains.mu.Unlock()
+
+		if users >= n {
+			return
+		}
+	}
+	t.Fatalf("fewer than %d requests ever reached the slots of %s", n, host)
+}
+
+// TestProbeQueuedOnADomainHoldsNoGlobalSlot: a request waiting for its domain
+// must not sit on a slot of the process, or a slow domain would starve the
+// analyses probing every other one.
+func TestProbeQueuedOnADomainHoldsNoGlobalSlot(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("the server was reached while its domain had no slot left")
+	}))
+	defer server.Close()
+
+	prober, gate := gatedProber(2 * time.Second)
+
+	host := server.Listener.Addr().(*net.TCPAddr).IP.String()
+	releaseDomain := holdDomain(t, gate, host)
+	defer releaseDomain()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan Answer)
+	go func() { done <- prober.Probe(ctx, []Request{{URL: server.URL}})[server.URL] }()
+
+	waitForDomainUsers(t, gate, host, MaxConcurrentProbesPerDomain+1)
+
+	if !gate.slots.TryAcquire(MaxConcurrentProbes) {
+		t.Error("a request waiting for its domain holds a slot of the process")
+	} else {
+		gate.slots.Release(MaxConcurrentProbes)
+	}
+
+	cancel()
+	if answer := <-done; !errors.Is(answer.Err, ErrBusy) {
+		t.Errorf("Err = %v, want ErrBusy", answer.Err)
+	}
+}
+
+// TestProbeWaitIsNotTakenFromItsTimeout: the time a request queues for a slot
+// is bounded by the budget of the analysis, not by the timeout of the request,
+// or a mailing whose links all go through one click tracker would see most of
+// them time out without having been sent.
+func TestProbeWaitIsNotTakenFromItsTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	const timeout = 100 * time.Millisecond
+	prober, gate := gatedProber(timeout)
+
+	host := server.Listener.Addr().(*net.TCPAddr).IP.String()
+	releaseDomain := holdDomain(t, gate, host)
+	time.AfterFunc(3*timeout, releaseDomain)
+
+	if answer := probe(t, prober, server.URL); answer.Status != http.StatusOK {
+		t.Errorf("Status = %d, want 200 once the slots were given back (err: %v)", answer.Status, answer.Err)
+	}
+}
+
+// TestProbeHoldsItsSlotsUntilTheBodyIsRead checks that a request counts
+// against the bounds for as long as it holds a connection: a server sending
+// its body slowly is still being probed, and must not let more requests reach
+// it than the bound of its domain.
+func TestProbeHoldsItsSlotsUntilTheBodyIsRead(t *testing.T) {
+	headersSent := make(chan struct{})
+	finish := make(chan struct{})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// The status line goes out at once, the body only when the test says
+		// so: the probe is past RoundTrip, still reading.
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		headersSent <- struct{}{}
+		<-finish
+		w.Write([]byte("done"))
+	}))
+	defer server.Close()
+	defer close(finish)
+
+	prober, gate := gatedProber(5 * time.Second)
+
+	done := make(chan Answer)
+	go func() { done <- probe(t, prober, server.URL) }()
+	<-headersSent
+
+	if gate.slots.TryAcquire(MaxConcurrentProbes) {
+		gate.slots.Release(MaxConcurrentProbes)
+		t.Fatal("the slot of the request was given back before its body was read")
+	}
+
+	finish <- struct{}{}
+	if answer := <-done; answer.Status != http.StatusOK {
+		t.Errorf("Status = %d, want 200 (err: %v)", answer.Status, answer.Err)
+	}
+
+	if !gate.slots.TryAcquire(MaxConcurrentProbes) {
+		t.Error("the slot of the request was not given back once its body was closed")
+	} else {
+		gate.slots.Release(MaxConcurrentProbes)
+	}
+}
+
+// TestProbeRedirectionHoldsOneSlotAtATime checks that a redirection chain
+// staying on one domain does not wait on itself: each hop gives its slot back
+// before the next one is sent, even with a single slot for the domain.
+func TestProbeRedirectionHoldsOneSlotAtATime(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			http.Redirect(w, r, server.URL+"/next", http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	prober := New(2 * time.Second)
+	prober.AllowPrivateTargets = true
+	prober.AllowAnyPort = true
+	prober.UseGate(NewGate(1, 1))
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	answer := prober.Probe(ctx, []Request{{URL: server.URL + "/"}})[server.URL+"/"]
+	if answer.Status != http.StatusOK {
+		t.Errorf("Status = %d, want 200 (err: %v)", answer.Status, answer.Err)
+	}
+}
+
+// TestNilGateBoundsNothing checks that a prober given no Gate probes at once.
+func TestNilGateBoundsNothing(t *testing.T) {
+	var gate *Gate
+	release, err := gate.acquire(context.Background(), "example.com")
+	if err != nil {
+		t.Fatalf("a nil Gate refused a request: %v", err)
+	}
+	release()
 }

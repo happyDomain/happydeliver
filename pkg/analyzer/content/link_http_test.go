@@ -1099,8 +1099,8 @@ func TestAnalyzeContentLeavesNonStandardPortsUnprobed(t *testing.T) {
 	}
 }
 
-// refusingTransport fails every request with err, standing in for a
-// redirection onto a port the dial refuses.
+// refusingTransport fails every request with err, standing in for a probe the
+// instance had no room for, or a redirection onto a port the dial refuses.
 type refusingTransport struct{ err error }
 
 func (r refusingTransport) RoundTrip(*http.Request) (*http.Response, error) {
@@ -1112,6 +1112,7 @@ func TestAnalyzeContentLeavesUnattemptedProbesUnchecked(t *testing.T) {
 	// counted with the unchecked ones, not reported as a link that did not
 	// answer.
 	for name, err := range map[string]error{
+		"busy":             urlprobe.ErrBusy,
 		"port not allowed": urlprobe.ErrPortNotAllowed,
 	} {
 		t.Run(name, func(t *testing.T) {

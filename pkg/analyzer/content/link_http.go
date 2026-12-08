@@ -454,8 +454,8 @@ func (c *Analyzer) probeContentURLs(results *Results) {
 	probes := c.prober.Probe(ctx, requests)
 
 	// A URL the probes never got to ask is unchecked, like those the cap left
-	// out: reporting it would blame the message for a redirection to a port
-	// the probes refuse to follow.
+	// out: reporting it would blame the message for the load of the instance,
+	// or for a redirection to a port the probes refuse to follow.
 	for rawURL, probe := range probes {
 		if urlprobe.NotAttempted(probe.Err) {
 			results.UnprobedURLs++

@@ -37,6 +37,7 @@ import (
 	"git.happydns.org/happyDeliver/internal/reputation"
 	"git.happydns.org/happyDeliver/internal/storage"
 	"git.happydns.org/happyDeliver/pkg/analyzer"
+	"git.happydns.org/happyDeliver/pkg/urlprobe"
 	"git.happydns.org/happyDeliver/web"
 )
 
@@ -61,15 +62,19 @@ func RunServer(cfg *config.Config) error {
 	cleanupSvc.Start(ctx)
 	defer cleanupSvc.Stop()
 
+	// Shared by HTTP and LMTP, for the bounds to hold across both
+	probes := urlprobe.NewGate(urlprobe.MaxConcurrentProbes, urlprobe.MaxConcurrentProbesPerDomain)
+
 	// Start LMTP server in background
 	go func() {
-		if err := lmtp.StartServer(cfg.Email.LMTPAddr, store, cfg); err != nil {
+		if err := lmtp.StartServer(cfg.Email.LMTPAddr, store, cfg, probes); err != nil {
 			log.Fatalf("Failed to start LMTP server: %v", err)
 		}
 	}()
 
 	// Create analyzer adapter for API
 	analyzerAdapter := analyzer.NewAPIAdapter(cfg)
+	analyzerAdapter.LimitProbes(probes)
 
 	// Create API handler
 	blacklistChecker := reputation.NewChecker(blacklist.Provider(), cfg.Analysis.Blacklist)

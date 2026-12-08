@@ -325,7 +325,7 @@ These settings control this endpoint:
 
 Note that an uploaded message is stored and listed like any other report; disable the upload endpoint, or the public listing with `-disable-test-list`, if that does not suit your instance.
 
-Whether received or uploaded, a message has the links and images it carries fetched from your instance, to report the dead ones. Since anyone can submit a message, these probes are bounded: at most 100 distinct URLs per message, never an address outside the public internet, and only the standard web ports 80 and 443 (`-probe-any-port`, `HAPPYDELIVER_PROBE_ANY_PORT`, lifts the latter). What is left out is reported as unchecked.
+Whether received or uploaded, a message has the links and images it carries fetched from your instance, to report the dead ones. Since anyone can submit a message, these probes are bounded: at most 100 distinct URLs per message, 32 requests in flight for the whole instance and 2 to any one domain (redirections included), never an address outside the public internet, and only the standard web ports 80 and 443 (`-probe-any-port`, `HAPPYDELIVER_PROBE_ANY_PORT`, lifts the latter). What is left out is reported as unchecked.
 
 #### 6. Get Report
 

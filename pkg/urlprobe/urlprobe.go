@@ -44,9 +44,10 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"git.happydns.org/happyDeliver/internal/utils"
 )
@@ -61,6 +62,9 @@ const (
 	// message carrying thirty links must not open thirty connections at once,
 	// nor check them one after the other.
 	concurrency = 6
+	// MaxConcurrentProbes is what a server passes to NewGate to bound the
+	// probes running at once across all its analyses.
+	MaxConcurrentProbes = 32
 	// bodyLimit caps what a probe reads of a response body. A server
 	// that ignores the Range header answers with the whole document, which the
 	// probe has no use for.
@@ -84,6 +88,11 @@ var ErrPrivateTarget = errors.New("destination address is not a public one")
 // ErrPortNotAllowed refuses a destination on another port than the standard
 // web ones, unless the prober was told to allow any.
 var ErrPortNotAllowed = errors.New("destination port is not a standard web one")
+
+// ErrBusy reports a URL left unfetched because the probes of other analyses
+// held every slot, of the process or of the URL's domain, until the budget of
+// this one ran out.
+var ErrBusy = errors.New("too many probes running, this one was not started")
 
 // redirectTraceKey addresses the redirection trace carried by a probe's
 // context.
@@ -136,11 +145,11 @@ func RedirectExhausted(err error) bool {
 }
 
 // NotAttempted reports whether an error means the URL was never asked
-// anything: it led to a port the probes do not knock on. Such a URL is
-// unchecked rather than unreachable, and must not be reported as a link that
-// did not answer.
+// anything: the probes had no room for it, or it led to a port they do not
+// knock on. Such a URL is unchecked rather than unreachable, and must not be
+// reported as a link that did not answer.
 func NotAttempted(err error) bool {
-	return errors.Is(err, ErrPortNotAllowed)
+	return errors.Is(err, ErrBusy) || errors.Is(err, ErrPortNotAllowed)
 }
 
 // Answer is what one URL answered. It says nothing about what the URL was
@@ -167,7 +176,9 @@ type Answer struct {
 // message: one prober serves every analysis running at once, as the
 // http.Client inside it is meant to be.
 type Prober struct {
-	// Timeout bounds one request, redirections included.
+	// Timeout bounds each network step of a request (dial, headers, body),
+	// not the time it waits for a slot of the Gate, which the budget of the
+	// analysis bounds.
 	Timeout time.Duration
 
 	// AllowPrivateTargets lifts the refusal to fetch an address that is not on
@@ -180,25 +191,35 @@ type Prober struct {
 	AllowAnyPort bool
 
 	client *http.Client
+	// gated is the transport of client, through which every request goes.
+	gated *gatedTransport
 }
 
-// New returns a prober whose every request is bounded by timeout.
+// New returns a prober whose every request is bounded by timeout. It is
+// bounded by nothing else until given the Gate of its process (see UseGate).
 func New(timeout time.Duration) *Prober {
 	prober := &Prober{Timeout: timeout}
+	prober.gated = &gatedTransport{next: prober.transport()}
 	prober.client = &http.Client{
-		Timeout:       timeout,
 		CheckRedirect: traceRedirect,
-		Transport:     prober.transport(),
+		Transport:     prober.gated,
 	}
 
 	return prober
+}
+
+// UseGate holds the requests of the prober to the bounds of gate, which the
+// other probers of the process share. A nil gate lifts them. It is meant to be
+// called once, before the prober serves any analysis.
+func (p *Prober) UseGate(gate *Gate) {
+	p.gated.gate = gate
 }
 
 // UseTransport replaces what the prober dials through. It exists for the tests
 // that must confine a probe to one host, the refusal to leave the public
 // internet being what they are there to exercise; nothing else calls it.
 func (p *Prober) UseTransport(transport http.RoundTripper) {
-	p.client.Transport = transport
+	p.gated.next = transport
 }
 
 // Options tunes a probe for what the URL is.
@@ -230,7 +251,7 @@ type Request struct {
 // the status codes handed back in the report.
 func (p *Prober) transport() *http.Transport {
 	dialer := &net.Dialer{
-		Timeout:   30 * time.Second,
+		Timeout:   p.Timeout,
 		KeepAlive: 30 * time.Second,
 		Control: func(network, address string, _ syscall.RawConn) error {
 			host, port, err := net.SplitHostPort(address)
@@ -256,6 +277,7 @@ func (p *Prober) transport() *http.Transport {
 
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DialContext = dialer.DialContext
+	transport.ResponseHeaderTimeout = p.Timeout
 
 	// The cloned transport reads HTTP_PROXY and friends. A proxy would be the
 	// address dialled, so the guard above would vet the proxy instead of the
@@ -300,27 +322,25 @@ func (p *Prober) PortAllowed(rawURL string) bool {
 	return port == "" || standardPort(port)
 }
 
-// Probe fetches every request concurrently, bounded by
-// concurrency, and returns the result of each URL. Callers hand it
-// distinct URLs, so a URL written twenty times in a message is fetched once.
+// Probe fetches every request, concurrency of them at a time, and returns the
+// result of each URL. The bounds shared with the other analyses, those of the
+// Gate of the prober, are enforced on each request by the transport (see
+// gatedTransport); ctx is the budget of this pass, and a URL still waiting
+// for a slot when it ends is answered ErrBusy. Callers hand it distinct URLs,
+// so a URL written twenty times in a message is fetched once.
 func (p *Prober) Probe(ctx context.Context, requests []Request) map[string]Answer {
 	probes := make([]Answer, len(requests))
 
-	slots := make(chan struct{}, concurrency)
-	var wg sync.WaitGroup
+	var group errgroup.Group
+	group.SetLimit(concurrency)
 
 	for i, request := range requests {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-
-			slots <- struct{}{}
-			defer func() { <-slots }()
-
+		group.Go(func() error {
 			probes[i] = p.probeOne(ctx, request.URL, request.Opts)
-		}()
+			return nil
+		})
 	}
-	wg.Wait()
+	group.Wait()
 
 	results := make(map[string]Answer, len(requests))
 	for i, request := range requests {
@@ -365,10 +385,10 @@ func (p *Prober) probeOne(ctx context.Context, urlStr string, opts Options) Answ
 func (p *Prober) probeOnce(ctx context.Context, method, urlStr string, byteRange bool) Answer {
 	probe := Answer{Method: method}
 
-	// Each probe gets its own budget: a slow HEAD must not leave the GET
-	// fallback with nothing to spend. The budget of the whole pass still
-	// applies, since ctx carries its deadline.
-	ctx, cancel := context.WithTimeout(ctx, p.Timeout)
+	// The transport bounds the request on the network, step by step, and ctx
+	// carries the budget of the whole pass. The body is read past the
+	// transport, so it gets a deadline of its own below.
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	ctx, trace := withRedirectTrace(ctx)
@@ -399,8 +419,11 @@ func (p *Prober) probeOnce(ctx context.Context, method, urlStr string, byteRange
 
 	// A server ignoring the Range header answers with the whole document.
 	// Reading a bounded prefix lets the connection go back to the pool without
-	// downloading it.
+	// downloading it, and the deadline keeps a server dripping it byte by
+	// byte from holding the probe for the rest of the budget.
+	stop := time.AfterFunc(p.Timeout, cancel)
 	io.Copy(io.Discard, io.LimitReader(resp.Body, bodyLimit))
+	stop.Stop()
 
 	probe.Status = resp.StatusCode
 	probe.FinalURL = resp.Request.URL.String()

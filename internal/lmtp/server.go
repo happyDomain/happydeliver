@@ -32,6 +32,7 @@ import (
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/receiver"
 	"git.happydns.org/happyDeliver/internal/storage"
+	"git.happydns.org/happyDeliver/pkg/urlprobe"
 )
 
 // Backend implements smtp.Backend for LMTP server
@@ -122,9 +123,11 @@ func (s *Session) Logout() error {
 	return nil
 }
 
-// StartServer starts an LMTP server on the specified address
-func StartServer(addr string, store storage.Storage, cfg *config.Config) error {
+// StartServer serves LMTP on addr. The URL probes of the messages it analyses
+// are held to the bounds of probes, nil lifting them.
+func StartServer(addr string, store storage.Storage, cfg *config.Config, probes *urlprobe.Gate) error {
 	backend := NewBackend(store, cfg)
+	backend.receiver.LimitProbes(probes)
 
 	server := smtp.NewServer(backend)
 	server.Addr = addr

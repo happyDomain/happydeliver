@@ -65,6 +65,11 @@ func NewAnalyzer(timeout time.Duration) *Analyzer {
 	return &Analyzer{Timeout: timeout, prober: urlprobe.New(timeout)}
 }
 
+// LimitProbes holds the probes to the bounds of gate; nil lifts them.
+func (c *Analyzer) LimitProbes(gate *urlprobe.Gate) {
+	c.prober.UseGate(gate)
+}
+
 // ProbeAnyPort lets the probes reach any port, not only 80 and 443.
 func (c *Analyzer) ProbeAnyPort(allow bool) {
 	c.prober.AllowAnyPort = allow
@@ -98,9 +103,9 @@ type Results struct {
 	// message is, so that the score and the report answer from one reading.
 	TextAlternative textAltLevel
 	ImageTextRatio  float32 // Ratio of images to text
-	// UnprobedURLs counts the distinct URLs left unfetched because the message
-	// carried more than one analysis may check, or because they name or
-	// redirect to a port the probes do not knock on.
+	// UnprobedURLs counts the distinct URLs the probes left unfetched: past
+	// the bounds of an analysis, on a refused port, or while the instance was
+	// too busy.
 	UnprobedURLs int
 
 	// email is the message these results were read off, and htmlDocument the

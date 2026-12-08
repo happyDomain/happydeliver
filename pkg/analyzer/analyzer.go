@@ -34,6 +34,7 @@ import (
 	"git.happydns.org/happyDeliver/internal/reputation"
 
 	"git.happydns.org/happyDeliver/pkg/mailmsg"
+	"git.happydns.org/happyDeliver/pkg/urlprobe"
 )
 
 // EmailAnalyzer provides high-level email analysis functionality
@@ -61,6 +62,13 @@ func NewEmailAnalyzer(cfg *config.Config) *EmailAnalyzer {
 	return &EmailAnalyzer{
 		generator: generator,
 	}
+}
+
+// LimitProbes holds the URL probes of every analysis to the bounds of gate,
+// shared by the analyzers of the process. A server must set it; nil suits a
+// process analysing a single message.
+func (a *EmailAnalyzer) LimitProbes(gate *urlprobe.Gate) {
+	a.generator.contentAnalyzer.LimitProbes(gate)
 }
 
 // AnalysisResult contains the complete analysis result
@@ -102,6 +110,11 @@ func NewAPIAdapter(cfg *config.Config) *APIAdapter {
 	return &APIAdapter{
 		analyzer: NewEmailAnalyzer(cfg),
 	}
+}
+
+// LimitProbes: see EmailAnalyzer.LimitProbes.
+func (a *APIAdapter) LimitProbes(gate *urlprobe.Gate) {
+	a.analyzer.LimitProbes(gate)
 }
 
 // AnalyzeEmailBytes performs analysis and returns JSON bytes directly

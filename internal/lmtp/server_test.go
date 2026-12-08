@@ -192,7 +192,7 @@ func TestSessionLogout(t *testing.T) {
 func TestStartServerListenError(t *testing.T) {
 	// An unparseable address makes net.Listen fail immediately, so
 	// StartServer returns before blocking in Serve.
-	err := StartServer("invalid:address:99999", &mockStorage{}, testConfig())
+	err := StartServer("invalid:address:99999", &mockStorage{}, testConfig(), nil)
 	if err == nil {
 		t.Fatal("expected an error for an invalid bind address, got nil")
 	}

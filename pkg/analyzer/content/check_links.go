@@ -159,7 +159,7 @@ var unprobedURLsCheck = contentCheck{
 			model.IssueTypeUnreachableLink,
 			model.IssueSeverityInfo,
 			"",
-			fmt.Sprintf("%d of the distinct URLs the message carries were left unchecked: one analysis fetches at most %d of them, and only on the standard web ports (80 and 443)", in.Results.UnprobedURLs, urlprobe.MaxURLs),
+			fmt.Sprintf("%d of the distinct URLs the message carries were left unchecked: one analysis fetches at most %d of them, only on the standard web ports (80 and 443), and gives up on those it finds no room for while the instance is busy", in.Results.UnprobedURLs, urlprobe.MaxURLs),
 			"Cut the number of distinct destinations down, and serve them on the standard web ports; a message with hundreds of them, or with links to unusual ports, is harder to check, for this report and for the filters that do the same",
 		)}, nil
 	},
