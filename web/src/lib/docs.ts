@@ -244,7 +244,6 @@ export function issueDocLinks(type: string): DocLink[] {
  */
 const rblLookups: Record<string, DocLink> = {
     "zen.spamhaus.org": { label: "Spamhaus", url: "https://check.spamhaus.org/" },
-    "cbl.abuseat.org": { label: "Spamhaus (CBL)", url: "https://check.spamhaus.org/" },
     "bl.spamcop.net": { label: "SpamCop", url: "https://www.spamcop.net/bl.shtml" },
     "b.barracudacentral.org": {
         label: "Barracuda",

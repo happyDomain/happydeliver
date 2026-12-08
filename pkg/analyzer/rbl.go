@@ -70,7 +70,6 @@ var DefaultRBLs = []string{
 	"zen.spamhaus.org",       // Spamhaus combined list
 	"bl.spamcop.net",         // SpamCop
 	"b.barracudacentral.org", // Barracuda
-	"cbl.abuseat.org",        // CBL (Composite Blocking List)
 	"dnsbl-1.uceprotect.net", // UCEPROTECT Level 1
 	"dnsbl-2.uceprotect.net", // UCEPROTECT Level 2 (informational)
 	"dnsbl-3.uceprotect.net", // UCEPROTECT Level 3 (informational)
