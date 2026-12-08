@@ -24,6 +24,7 @@ package app
 import (
 	"context"
 	"log"
+	"net/http"
 	"os"
 	"time"
 
@@ -99,7 +100,7 @@ func RunServer(cfg *config.Config) error {
 		return err
 	}
 
-	router.Use(gin.Logger(), gin.Recovery(), warnUntrustedForwardedHeaders(cfg))
+	router.Use(restoreHeadMethod, gin.Logger(), gin.Recovery(), warnUntrustedForwardedHeaders(cfg))
 
 	apiGroup := router.Group("/api")
 
@@ -119,7 +120,7 @@ func RunServer(cfg *config.Config) error {
 	log.Printf("Starting API server on %s", cfg.Bind)
 	log.Printf("Test email domain: %s", cfg.Email.Domain)
 
-	if err := router.Run(cfg.Bind); err != nil {
+	if err := http.ListenAndServe(cfg.Bind, routeHeadAsGet(router.Handler())); err != nil {
 		return err
 	}
 

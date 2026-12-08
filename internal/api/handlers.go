@@ -258,6 +258,11 @@ func (h *APIHandler) GetReport(c *gin.Context, id string) {
 		return
 	}
 
+	if c.Request.Method == http.MethodHead {
+		h.headReport(c, testUUID, "application/json", "Report not found")
+		return
+	}
+
 	reportJSON, _, err := h.storage.GetReport(testUUID)
 	if err != nil {
 		if err == storage.ErrNotFound {
@@ -293,6 +298,11 @@ func (h *APIHandler) GetRawEmail(c *gin.Context, id string) {
 		return
 	}
 
+	if c.Request.Method == http.MethodHead {
+		h.headReport(c, testUUID, "text/plain", "Email not found")
+		return
+	}
+
 	_, rawEmail, err := h.storage.GetReport(testUUID)
 	if err != nil {
 		if err == storage.ErrNotFound {
@@ -311,6 +321,32 @@ func (h *APIHandler) GetRawEmail(c *gin.Context, id string) {
 	}
 
 	c.Data(http.StatusOK, "text/plain", rawEmail)
+}
+
+// headReport answers a HEAD request on a report resource from ReportExists
+// alone, so probing a report does not load its JSON and raw email from the
+// database only for net/http to drop them. The status and Content-Type match
+// what the GET would send; Content-Length is left out as it is not known.
+func (h *APIHandler) headReport(c *gin.Context, testUUID uuid.UUID, contentType string, notFoundMsg string) {
+	exists, err := h.storage.ReportExists(testUUID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, model.Error{
+			Error:   "internal_error",
+			Message: "Failed to check report",
+			Details: utils.PtrTo(err.Error()),
+		})
+		return
+	}
+	if !exists {
+		c.JSON(http.StatusNotFound, model.Error{
+			Error:   "not_found",
+			Message: notFoundMsg,
+		})
+		return
+	}
+
+	c.Header("Content-Type", contentType)
+	c.Status(http.StatusOK)
 }
 
 // ReanalyzeReport re-analyzes an existing email and regenerates the report
