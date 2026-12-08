@@ -50,6 +50,8 @@ func declareFlags(o *Config) {
 	flag.DurationVar(&o.Analysis.Blacklist.WarmupInterval, "blacklist-warmup-interval", o.Analysis.Blacklist.WarmupInterval, "How often the blacklist feed cache warmup repeats once enabled, to keep the feeds refreshed on a quiet instance (keep it under 48h). 0 = at startup only")
 	flag.DurationVar(&o.ReportRetention, "report-retention", o.ReportRetention, "How long to keep reports (e.g., 720h, 30d). 0 = keep forever")
 	flag.UintVar(&o.RateLimit, "rate-limit", o.RateLimit, "API rate limit (requests per second per IP)")
+	flag.Var(&ProxyList{&o.TrustedRelays}, "trusted-relay", "Exact IP address (or CIDR block) of a mail relay in front of the MTA (content filter, front MX) whose Received header is believed about the address of its client, for the analysis rate limit; may be repeated or comma separated, and adds to the default loopback; use \"none\" to clear the list")
+	flag.UintVar(&o.AnalysisRateLimit, "analysis-rate-limit", o.AnalysisRateLimit, "Analyses allowed per minute per IP: uploads and reanalyses from a client IP, and new tests received from a sending server IP, all counted together (0 = no limit)")
 	flag.Var(&URL{&o.SurveyURL}, "survey-url", "URL for user feedback survey")
 	flag.StringVar(&o.CustomLogoURL, "custom-logo-url", o.CustomLogoURL, "URL for custom logo image in the web UI")
 	flag.BoolVar(&o.DisableTestList, "disable-test-list", o.DisableTestList, "Disable the public test listing endpoint")

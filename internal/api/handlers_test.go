@@ -191,7 +191,7 @@ func newTestHandlerWithBlacklist(t *testing.T, cfg *config.Config, blacklistProv
 		checker = reputation.NewChecker(blacklistProvider, cfg.Analysis.Blacklist)
 	}
 
-	return NewAPIHandler(store, cfg, analyzer, checker), store, analyzer
+	return NewAPIHandler(store, cfg, analyzer, checker, nil), store, analyzer
 }
 
 // uploadRequest builds a multipart request carrying body under the given field name.

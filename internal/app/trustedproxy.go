@@ -34,11 +34,9 @@ import (
 	"git.happydns.org/happyDeliver/internal/config"
 )
 
-// setupTrustedProxies restricts which peers may set client IP headers. Without
-// it gin trusts every peer, so c.ClientIP() returns whatever X-Forwarded-For
-// the caller sends and anyone can get around the per-IP rate limit by picking
-// a new address on each request. An empty list (the default) trusts no
-// proxy: callers are identified by their socket address.
+// setupTrustedProxies restricts which peers may set client IP headers. gin
+// trusts every peer by default, which lets anyone pick the address its per-IP
+// limits are counted under.
 func setupTrustedProxies(router *gin.Engine, cfg *config.Config) error {
 	if err := router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
 		return fmt.Errorf("invalid -trusted-proxy value: %w", err)

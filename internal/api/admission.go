@@ -23,6 +23,8 @@ package api
 
 import (
 	"context"
+	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -31,6 +33,7 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	"git.happydns.org/happyDeliver/internal/model"
+	"git.happydns.org/happyDeliver/internal/quota"
 )
 
 // analysisQueueWait is how long a request waits for a running analysis to end.
@@ -42,14 +45,16 @@ const analysisQueueWait = 10 * time.Second
 // allowance of the client IP, shared with LMTP, then within the analyses
 // running at once.
 //
-// It bounds the analyses this instance runs at once over the API: a request
-// finding no free slot within analysisQueueWait is answered 503.
+// The allowance is checked first so that a client that spent it cannot fill
+// the queue with requests bound to be refused. It is given back when the
+// request is turned away as busy, which must not cost the client anything.
 type analysisAdmission struct {
 	slots *semaphore.Weighted // nil: no bound
+	perIP *quota.Limiter      // nil: no limit
 }
 
-func newAnalysisAdmission(maxConcurrent uint) analysisAdmission {
-	var a analysisAdmission
+func newAnalysisAdmission(maxConcurrent uint, perIP *quota.Limiter) analysisAdmission {
+	a := analysisAdmission{perIP: perIP}
 	if maxConcurrent > 0 {
 		a.slots = semaphore.NewWeighted(int64(maxConcurrent))
 	}
@@ -60,7 +65,14 @@ func newAnalysisAdmission(maxConcurrent uint) analysisAdmission {
 // has answered the request itself and the caller must return. On true the
 // caller must call release once the analysis is over.
 func (a analysisAdmission) admit(c *gin.Context) (release func(), ok bool) {
+	cancel, allowed, wait := a.perIP.Reserve(quota.IPKey(c.ClientIP()))
+	if !allowed {
+		TooManyRequests(c, "Too many analyses asked from your address.", wait)
+		return nil, false
+	}
+
 	if !a.acquireSlot(c.Request.Context()) {
+		cancel()
 		c.Header("Retry-After", strconv.Itoa(int(analysisQueueWait.Seconds())))
 		c.AbortWithStatusJSON(http.StatusServiceUnavailable, model.Error{
 			Error:   "busy",
@@ -89,4 +101,21 @@ func (a analysisAdmission) releaseSlot() {
 	if a.slots != nil {
 		a.slots.Release(1)
 	}
+}
+
+// TooManyRequests aborts the request with a 429, telling the client how many
+// seconds to wait both in the Retry-After header and in the message.
+func TooManyRequests(c *gin.Context, message string, wait time.Duration) {
+	seconds := retryAfterSeconds(wait)
+	c.Header("Retry-After", strconv.Itoa(seconds))
+	c.AbortWithStatusJSON(http.StatusTooManyRequests, model.Error{
+		Error:   "rate_limit_exceeded",
+		Message: fmt.Sprintf("%s Try again in %ds.", message, seconds),
+	})
+}
+
+// retryAfterSeconds rounds wait up to whole seconds, and to at least one:
+// a client told to wait 0s would come back at once and be refused again.
+func retryAfterSeconds(wait time.Duration) int {
+	return max(1, int(math.Ceil(wait.Seconds())))
 }

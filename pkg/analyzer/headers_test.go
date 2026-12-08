@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"net/mail"
 	"net/textproto"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1612,6 +1613,62 @@ func TestReceivedIP(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if got := receivedIP(tt.value); got != tt.want {
 				t.Errorf("receivedIP(%q) = %q, want %q", tt.value, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReceivedClientIPs(t *testing.T) {
+	tests := map[string]struct {
+		received []string
+		max      int
+		want     []string
+	}{
+		"each hop, topmost first": {
+			received: []string{
+				"from mail.example.net (mail.example.net [192.0.2.1]) by mx.example.com (Postfix) with ESMTPS id 4ABCD; Fri, 4 Dec 2026 10:00:00 +0000",
+				"from [198.51.100.7] by mail.example.net; Fri, 4 Dec 2026 09:59:59 +0000",
+			},
+			max:  10,
+			want: []string{"192.0.2.1", "198.51.100.7"},
+		},
+		"IPv6": {
+			received: []string{"from mail.example.net (mail.example.net [IPv6:2001:db8::1]) by mx.example.com (Postfix) with ESMTPS id 4ABCD"},
+			max:      10,
+			want:     []string{"2001:db8::1"},
+		},
+		"hop without an address": {
+			received: []string{
+				"by mx.example.com (Postfix, from userid 0) id 4ABCD",
+				"from mail.example.net (mail.example.net [192.0.2.1]) by mx.example.com (Postfix)",
+			},
+			max:  10,
+			want: []string{"", "192.0.2.1"},
+		},
+		"no more than max": {
+			received: []string{
+				"from a.example.net (a.example.net [192.0.2.1]) by mx.example.com (Postfix)",
+				"from b.example.net (b.example.net [192.0.2.2]) by a.example.net (Postfix)",
+				"from c.example.net (c.example.net [192.0.2.3]) by b.example.net (Postfix)",
+			},
+			max:  2,
+			want: []string{"192.0.2.1", "192.0.2.2"},
+		},
+		"no Received header": {
+			max:  10,
+			want: []string{},
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			header := mail.Header{}
+			if tt.received != nil {
+				header["Received"] = tt.received
+			}
+
+			if got := ReceivedClientIPs(header, tt.max); !slices.Equal(got, tt.want) {
+				t.Errorf("ReceivedClientIPs() = %q, want %q", got, tt.want)
 			}
 		})
 	}

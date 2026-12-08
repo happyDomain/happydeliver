@@ -22,18 +22,24 @@
 package receiver
 
 import (
+	"bytes"
 	"encoding/base32"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net/mail"
+	"net/netip"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/model"
+	"git.happydns.org/happyDeliver/internal/quota"
 	"git.happydns.org/happyDeliver/internal/storage"
 	"git.happydns.org/happyDeliver/pkg/analyzer"
 	"git.happydns.org/happyDeliver/pkg/urlprobe"
@@ -44,20 +50,111 @@ type EmailReceiver struct {
 	storage  storage.Storage
 	config   *config.Config
 	analyzer *analyzer.EmailAnalyzer
+
+	// analyses is shared with the API; nil allows every message.
+	analyses      *quota.Limiter
+	trustedRelays []netip.Prefix
+}
+
+// maxRelayHops bounds the Received headers read to find the sending IP of a
+// message.
+const maxRelayHops = 10
+
+// RateLimitedError reports a message left unanalysed because the IP that
+// sent it used up its allowance in analyses.
+type RateLimitedError struct {
+	IP         string
+	RetryAfter time.Duration
+}
+
+func (e *RateLimitedError) Error() string {
+	return fmt.Sprintf("too many messages to analyse from %s, try again in %s", e.IP, e.RetryAfter.Round(time.Second))
+}
+
+// IsRateLimited reports whether err is, or wraps, a RateLimitedError.
+func IsRateLimited(err error) bool {
+	var limited *RateLimitedError
+	return errors.As(err, &limited)
 }
 
 // NewEmailReceiver creates a new email receiver
 func NewEmailReceiver(store storage.Storage, cfg *config.Config) *EmailReceiver {
 	return &EmailReceiver{
-		storage:  store,
-		config:   cfg,
-		analyzer: analyzer.NewEmailAnalyzer(cfg),
+		storage:       store,
+		config:        cfg,
+		analyzer:      analyzer.NewEmailAnalyzer(cfg),
+		trustedRelays: config.ParsePrefixes(cfg.TrustedRelays),
 	}
+}
+
+// LimitAnalyses holds each sending IP to its allowance in analyses.
+func (r *EmailReceiver) LimitAnalyses(analyses *quota.Limiter) {
+	r.analyses = analyses
 }
 
 // LimitProbes holds the URL probes of the analyses to the bounds of gate.
 func (r *EmailReceiver) LimitProbes(gate *urlprobe.Gate) {
 	r.analyzer.LimitProbes(gate)
+}
+
+// allowAnalysis spends one analysis of the allowance of the IP the message
+// came from. A message without one was injected locally, and is not counted.
+func (r *EmailReceiver) allowAnalysis(rawEmail []byte) error {
+	if r.analyses == nil {
+		return nil
+	}
+
+	msg, err := mail.ReadMessage(bytes.NewReader(rawEmail))
+	if err != nil {
+		return nil
+	}
+
+	ip := r.sendingIP(msg.Header)
+	if ip == "" {
+		return nil
+	}
+
+	if ok, retryAfter := r.analyses.Allow(quota.IPKey(ip)); !ok {
+		return &RateLimitedError{IP: ip, RetryAfter: retryAfter}
+	}
+
+	return nil
+}
+
+// sendingIP returns the address of the client the message entered through,
+// or "" when it was injected locally.
+//
+// Only the topmost Received header, written by our MTA, can be believed. When
+// it records a trusted relay, the header below was written by that relay and
+// can be believed in turn, and so on: counting the relay itself would put
+// every message behind it under one allowance.
+func (r *EmailReceiver) sendingIP(header mail.Header) string {
+	for _, ip := range analyzer.ReceivedClientIPs(header, maxRelayHops) {
+		if ip == "" {
+			return ""
+		}
+
+		addr, err := netip.ParseAddr(ip)
+		if err != nil {
+			return ""
+		}
+
+		if !r.isTrustedRelay(addr.Unmap()) {
+			return ip
+		}
+	}
+
+	return ""
+}
+
+func (r *EmailReceiver) isTrustedRelay(addr netip.Addr) bool {
+	for _, prefix := range r.trustedRelays {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // ProcessEmail reads an email from the reader, analyzes it, and stores the results
@@ -93,6 +190,12 @@ func (r *EmailReceiver) ProcessEmailBytes(rawEmail []byte, recipientEmail string
 	if reportExists {
 		log.Printf("Report already exists for test %s, skipping analysis", testID)
 		return nil
+	}
+
+	// Only a message that would be analysed is counted: one for a test that
+	// has its report already costs nothing.
+	if err := r.allowAnalysis(rawEmail); err != nil {
+		return err
 	}
 
 	log.Printf("Analyzing email for test %s", testID)

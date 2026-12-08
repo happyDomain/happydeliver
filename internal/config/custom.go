@@ -102,7 +102,7 @@ func (p *ProxyList) Set(value string) error {
 		// happyDomain used to accept `local` (every private range): say what
 		// to write instead, for a config carried over from there.
 		if strings.EqualFold(item, "local") {
-			return fmt.Errorf("%q is not accepted: it would trust every private range, so any host on the same network could forge X-Forwarded-For. Give the exact address of your proxy instead (eg. the container IP, or 127.0.0.1 for a proxy on the same host)", item)
+			return fmt.Errorf("%q is not accepted: it would trust every private range, so any host on the same network could forge the client address. Give the exact address instead (eg. the container IP, or 127.0.0.1 for one on the same host)", item)
 		}
 
 		entry, err := canonicalProxyEntry(item)

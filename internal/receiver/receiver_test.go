@@ -23,6 +23,8 @@ package receiver
 
 import (
 	"errors"
+	"net/mail"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +33,7 @@ import (
 
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/model"
+	"git.happydns.org/happyDeliver/internal/quota"
 	"git.happydns.org/happyDeliver/internal/storage"
 	"git.happydns.org/happyDeliver/internal/utils"
 )
@@ -375,4 +378,144 @@ func TestExtractRecipientFromHeaders(t *testing.T) {
 			t.Fatal("expected error when no recipient header is present, got nil")
 		}
 	})
+}
+
+// receivedFrom is a message our MTA received from 192.0.2.1.
+const receivedFrom = "Received: from mail.example.net (mail.example.net [192.0.2.1])\r\n" +
+	"\tby mx.example.com (Postfix) with ESMTPS id 4ABCD;\r\n" +
+	"\tFri, 4 Dec 2026 10:00:00 +0000 (UTC)\r\n" +
+	"Received: from [198.51.100.7] by mail.example.net;\r\n" +
+	"\tFri, 4 Dec 2026 09:59:59 +0000 (UTC)\r\n" +
+	"Subject: hi\r\n\r\nbody\r\n"
+
+func TestProcessEmailBytesRateLimited(t *testing.T) {
+	analyses := quota.New(1, time.Minute)
+
+	// The sending IP used up its allowance already, by an upload for instance.
+	if ok, _ := analyses.Allow("192.0.2.1"); !ok {
+		t.Fatal("the first analysis was refused")
+	}
+
+	t.Run("refuses a new test from that IP", func(t *testing.T) {
+		store := &mockStorage{}
+		r := NewEmailReceiver(store, testConfig())
+		r.LimitAnalyses(analyses)
+
+		err := r.ProcessEmailBytes([]byte(receivedFrom), testRecipient(uuid.New()))
+		if !IsRateLimited(err) {
+			t.Fatalf("err = %v, want a RateLimitedError", err)
+		}
+		// The IP counted is the one our MTA saw, not one further down.
+		if !strings.Contains(err.Error(), "192.0.2.1") {
+			t.Errorf("err = %v, want it to name 192.0.2.1", err)
+		}
+		if len(store.createdEmails) != 0 {
+			t.Error("the message was analysed and stored")
+		}
+	})
+
+	t.Run("lets a duplicate through without counting it", func(t *testing.T) {
+		store := &mockStorage{reportExists: true}
+		r := NewEmailReceiver(store, testConfig())
+		r.LimitAnalyses(analyses)
+
+		if err := r.ProcessEmailBytes([]byte(receivedFrom), testRecipient(uuid.New())); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("does not count a message without a sending IP", func(t *testing.T) {
+		store := &mockStorage{}
+		r := NewEmailReceiver(store, testConfig())
+		r.LimitAnalyses(analyses)
+
+		if err := r.ProcessEmailBytes([]byte("Subject: hi\r\n\r\nbody\r\n"), testRecipient(uuid.New())); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(store.createdEmails) != 1 {
+			t.Errorf("expected 1 stored report, got %d", len(store.createdEmails))
+		}
+	})
+}
+
+func TestSendingIP(t *testing.T) {
+	const (
+		// Our MTA receiving from a content filter on loopback.
+		fromLoopback = "from localhost (localhost [127.0.0.1]) by mx.example.com (Postfix) with ESMTP id 4ABCE"
+		// Our MTA, or the front MX, receiving from the sender.
+		fromSender = "from mail.example.net (mail.example.net [192.0.2.1]) by mx.example.com (Postfix) with ESMTPS id 4ABCD"
+		// Our MTA receiving from a front MX.
+		fromFrontMX = "from mx1.example.com (mx1.example.com [198.51.100.10]) by mx.example.com (Postfix) with ESMTP id 4ABCF"
+		// Written by the sender's own MTA: not to be believed.
+		fromForged = "from [203.0.113.66] by mail.example.net"
+		// Local pickup: no client address.
+		pickup = "by mx.example.com (Postfix, from userid 0) id 4ABCG"
+	)
+
+	tests := map[string]struct {
+		trusted  []string
+		received []string
+		want     string
+	}{
+		"direct": {
+			trusted:  []string{"127.0.0.0/8"},
+			received: []string{fromSender, fromForged},
+			want:     "192.0.2.1",
+		},
+		"reinjected by a content filter on loopback": {
+			trusted:  []string{"127.0.0.0/8"},
+			received: []string{fromLoopback, fromSender, fromForged},
+			want:     "192.0.2.1",
+		},
+		"through a trusted front MX": {
+			trusted:  []string{"127.0.0.0/8", "198.51.100.10"},
+			received: []string{fromLoopback, fromFrontMX, fromSender, fromForged},
+			want:     "192.0.2.1",
+		},
+		"through a front MX that is not trusted": {
+			trusted:  []string{"127.0.0.0/8"},
+			received: []string{fromFrontMX, fromSender, fromForged},
+			want:     "198.51.100.10",
+		},
+		"loopback not trusted": {
+			received: []string{fromLoopback, fromSender},
+			want:     "127.0.0.1",
+		},
+		"injected locally behind a trusted relay": {
+			trusted:  []string{"127.0.0.0/8"},
+			received: []string{fromLoopback, pickup},
+			want:     "",
+		},
+		"chain of trusted relays that ends": {
+			trusted:  []string{"127.0.0.0/8"},
+			received: []string{fromLoopback, fromLoopback},
+			want:     "",
+		},
+		"chain of trusted relays longer than the bound": {
+			trusted:  []string{"127.0.0.0/8"},
+			received: append(slices.Repeat([]string{fromLoopback}, maxRelayHops), fromSender),
+			want:     "",
+		},
+		"no Received header": {
+			trusted: []string{"127.0.0.0/8"},
+			want:    "",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg := testConfig()
+			cfg.TrustedRelays = tt.trusted
+			r := NewEmailReceiver(&mockStorage{}, cfg)
+
+			header := mail.Header{}
+			if tt.received != nil {
+				header["Received"] = tt.received
+			}
+
+			if got := r.sendingIP(header); got != tt.want {
+				t.Errorf("sendingIP() = %q, want %q", got, tt.want)
+			}
+		})
+	}
 }

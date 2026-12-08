@@ -113,6 +113,7 @@ The container accepts these environment variables:
 - `HAPPYDELIVER_DOMAIN`: Email domain for test addresses (default: happydeliver.local)
 - `HAPPYDELIVER_RECEIVER_HOSTNAME`: Hostname used to filter `Authentication-Results` headers (see below)
 - `HAPPYDELIVER_TRUSTED_PROXY`: Exact address of the reverse proxy in front of the web interface, if any, so that its `X-Forwarded-For` is honoured. Unset, forwarded headers are ignored
+- `HAPPYDELIVER_TRUSTED_RELAY`: Exact address of a mail relay in front of the embedded Postfix (a front MX), if any, so that new tests are counted against the server it received them from rather than against the relay. Loopback is always trusted; never list the Docker bridge gateway
 - `POSTFIX_CERT_FILE` / `POSTFIX_KEY_FILE`: TLS certificate and key paths for Postfix SMTP
 - `POSTFIX_LMTP_CONCURRENCY`: Messages Postfix hands over to happyDeliver at the same time, each one being analysed as it is delivered (default: 4). This is what bounds the analyses of received messages, as `HAPPYDELIVER_MAX_CONCURRENT_ANALYSES` bounds those of uploads and reanalyses; the two add up. Messages beyond it wait in Postfix's queue and are delivered as soon as one is done, without the delay of a retry
 

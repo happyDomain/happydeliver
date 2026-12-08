@@ -37,10 +37,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/emersion/go-smtp"
 	"github.com/google/uuid"
 
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/model"
+	"git.happydns.org/happyDeliver/internal/quota"
 	"git.happydns.org/happyDeliver/internal/storage"
 	"git.happydns.org/happyDeliver/internal/utils"
 )
@@ -192,7 +194,7 @@ func TestSessionLogout(t *testing.T) {
 func TestStartServerListenError(t *testing.T) {
 	// An unparseable address makes net.Listen fail immediately, so
 	// StartServer returns before blocking in Serve.
-	err := StartServer("invalid:address:99999", &mockStorage{}, testConfig(), nil)
+	err := StartServer("invalid:address:99999", &mockStorage{}, testConfig(), nil, nil)
 	if err == nil {
 		t.Fatal("expected an error for an invalid bind address, got nil")
 	}
@@ -267,6 +269,31 @@ func TestSessionData(t *testing.T) {
 		}
 		if store.existsCalls != 0 {
 			t.Errorf("expected no processing without recipients, got %d calls", store.existsCalls)
+		}
+	})
+
+	t.Run("defers a message over the sending IP's allowance", func(t *testing.T) {
+		analyses := quota.New(1, time.Minute)
+		analyses.Allow("192.0.2.1")
+
+		store := &mockStorage{reportExists: false}
+		b := NewBackend(store, testConfig())
+		b.receiver.LimitAnalyses(analyses)
+		s := &Session{backend: b, from: "sender@example.com", recipients: []string{testRecipient()}}
+
+		err := s.Data(strings.NewReader("Received: from mail.example.net (mail.example.net [192.0.2.1])\r\n" +
+			"\tby mx.example.com (Postfix) with ESMTPS id 4ABCD;\r\n" +
+			"\tFri, 4 Dec 2026 10:00:00 +0000 (UTC)\r\n" +
+			"Subject: hi\r\n\r\nbody\r\n"))
+
+		// A temporary failure, so that the MTA tries again later rather than
+		// bouncing the message.
+		var smtpErr *smtp.SMTPError
+		if !errors.As(err, &smtpErr) || smtpErr.Code != 450 {
+			t.Fatalf("err = %v, want a 450", err)
+		}
+		if len(store.createdEmails) != 0 {
+			t.Error("the message was analysed and stored")
 		}
 	})
 }

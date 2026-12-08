@@ -28,9 +28,10 @@ services:
       # If a reverse proxy fronts happyDeliver, declare its exact address so
       # that X-Forwarded-For is honoured. Left unset, forwarded headers are
       # ignored and every client behind the proxy shares the proxy address,
-      # and so one rate limit. Give the address of the proxy itself, not the
-      # network it sits on: trusting the whole bridge would let any sibling
-      # container reaching port 8080 directly forge its client IP.
+      # and so one rate limit and one analysis allowance. Give the address of
+      # the proxy itself, not the network it sits on: trusting the whole bridge
+      # would let any sibling container reaching port 8080 directly forge its
+      # client IP.
       # HAPPYDELIVER_TRUSTED_PROXY: "172.28.0.10"
       # Attachment scanning (optional): start the clamav profile and uncomment
       # HAPPYDELIVER_CLAMAV_ADDRESS: tcp://clamav:3310

@@ -928,6 +928,24 @@ func parseReceivedAddr(s string) string {
 	return s
 }
 
+// ReceivedClientIPs returns the address of the client each of the first max
+// Received headers records, topmost first, "" for a header recording none.
+// Each header below the topmost one is only as trustworthy as the client the
+// header above it names.
+func ReceivedClientIPs(header mail.Header, max int) []string {
+	received := header["Received"]
+	if len(received) > max {
+		received = received[:max]
+	}
+
+	ips := make([]string, len(received))
+	for i, value := range received {
+		ips[i] = receivedIP(value)
+	}
+
+	return ips
+}
+
 // parseReceivedTLS extracts TLS connection details from a normalized Received header value.
 // Returns nil when the hop was not encrypted (no TLS version/cipher found).
 func parseReceivedTLS(normalized string) *model.TLSInfo {

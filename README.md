@@ -166,7 +166,7 @@ The server will start on `http://localhost:8080` by default.
 happyDeliver ignores `X-Forwarded-For` unless you declare which proxies may set
 it, with `-trusted-proxy` (`HAPPYDELIVER_TRUSTED_PROXY`). Without it, every
 client behind your proxy shares the proxy address, and so a single rate
-limit.
+limit and a single analysis allowance.
 
 Give the exact address of the proxy (`127.0.0.1` for one on the same host, the
 proxy container address on a compose network), not the network it sits on:
@@ -174,6 +174,22 @@ every listed address may claim any client IP. The option can be repeated or
 take a comma separated list, and `none` clears what a config file or the
 environment already set. A warning is logged when an undeclared peer sends a
 forwarded header.
+
+#### Mail relays in front of the MTA
+
+Each new test received counts against the allowance of the server that sent
+it, as the `Received` header written by happyDeliver's MTA gives it. When the
+message reached that MTA through a relay of yours, such as a content filter
+reinjecting it or a front MX, declare that relay with `-trusted-relay`
+(`HAPPYDELIVER_TRUSTED_RELAY`): the server it received the message from is
+counted instead, read from the `Received` header it wrote. Otherwise every test
+is counted against the relay, and the whole instance shares one allowance.
+
+Loopback is trusted by default, as in Postfix's `mynetworks`; entries add to it,
+and `none` clears the list. List only machines that write their own `Received`
+header, never a network that NATs arbitrary senders (such as the Docker bridge
+gateway when the userland proxy is on): a trusted address is believed about the
+sender, so the header below it could be forged.
 
 #### 3. Integrate with your existing e-mail setup
 
@@ -320,6 +336,7 @@ These settings control this endpoint:
 |------|----------------------|---------|-------------|
 | `-disable-eml-upload` | `HAPPYDELIVER_DISABLE_EML_UPLOAD` | *enabled* | Turn the upload endpoint off (it also hides the widget in the web UI) |
 | `-max-message-size` | `HAPPYDELIVER_MAX_MESSAGE_SIZE` | `52428800` (50 MiB) | Maximum size in bytes of a message, matching the largest message Gmail accepts. It caps uploaded files, and is also announced as the SMTP `SIZE` limit by the LMTP receiver |
+| `-analysis-rate-limit` | `HAPPYDELIVER_ANALYSIS_RATE_LIMIT` | `6` | How many analyses one IP may cause each minute, on top of the general `-rate-limit`: uploads and reanalyses from that client IP, and messages for a new test received from that sending server IP (as your MTA wrote it in the topmost `Received:` header), all counted together. A message over the limit is deferred with a `450`, so your MTA keeps it and hands it over again later. `0` lifts it |
 | `-max-concurrent-analyses` | `HAPPYDELIVER_MAX_CONCURRENT_ANALYSES` | `4` | How many uploads and reanalyses the API runs at the same time. Each one may fetch up to 100 URLs, so this is what keeps a burst of requests from becoming a burst of connections to third parties. A request finding no room waits 10 seconds, then gets a `503` with `Retry-After`. `0` lifts the bound. Received messages are not counted here: each LMTP delivery runs its analysis at once, so their number is bounded by your MTA's concurrency towards the LMTP receiver (`lmtp_destination_concurrency_limit` in Postfix, 20 by default; the bundled image sets it to 4 through `POSTFIX_LMTP_CONCURRENCY`) |
 | `-rspamd-scan-url` | `HAPPYDELIVER_RSPAMD_SCAN_URL` | *unset standalone; `http://127.0.0.1:11333` in the image* | rspamd **normal worker** to submit an uploaded message to, for what it can say about the content. Not the controller `-rspamd-api-url` names: the controller answers `/checkv2` too, but behind its password. Unset leaves uploads unscanned |
 

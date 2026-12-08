@@ -30,6 +30,7 @@ import (
 	"github.com/emersion/go-smtp"
 
 	"git.happydns.org/happyDeliver/internal/config"
+	"git.happydns.org/happyDeliver/internal/quota"
 	"git.happydns.org/happyDeliver/internal/receiver"
 	"git.happydns.org/happyDeliver/internal/storage"
 	"git.happydns.org/happyDeliver/pkg/urlprobe"
@@ -102,6 +103,17 @@ func (s *Session) Data(r io.Reader) error {
 	for _, recipient := range s.recipients {
 		if err := s.backend.receiver.ProcessEmailBytes(emailData, recipient); err != nil {
 			log.Printf("LMTP: Failed to process email for %s: %v", recipient, err)
+
+			// Temporary, so that nothing bounces to a sender that may not be
+			// the one at fault: the MTA retries later.
+			if receiver.IsRateLimited(err) {
+				return &smtp.SMTPError{
+					Code:         450,
+					EnhancedCode: smtp.EnhancedCode{4, 7, 1},
+					Message:      err.Error(),
+				}
+			}
+
 			return fmt.Errorf("failed to process email for %s: %w", recipient, err)
 		}
 		log.Printf("LMTP: Successfully processed email for %s", recipient)
@@ -123,10 +135,11 @@ func (s *Session) Logout() error {
 	return nil
 }
 
-// StartServer serves LMTP on addr. The URL probes of the messages it analyses
-// are held to the bounds of probes, nil lifting them.
-func StartServer(addr string, store storage.Storage, cfg *config.Config, probes *urlprobe.Gate) error {
+// StartServer serves LMTP on addr. analyses and probes, shared with the API,
+// may be nil to lift their bounds.
+func StartServer(addr string, store storage.Storage, cfg *config.Config, analyses *quota.Limiter, probes *urlprobe.Gate) error {
 	backend := NewBackend(store, cfg)
+	backend.receiver.LimitAnalyses(analyses)
 	backend.receiver.LimitProbes(probes)
 
 	server := smtp.NewServer(backend)

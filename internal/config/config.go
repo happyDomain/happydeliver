@@ -59,9 +59,16 @@ type Config struct {
 	// once; 0 lifts it. Received messages are bounded by the MTA's LMTP
 	// concurrency instead.
 	MaxConcurrentAnalyses uint
+	// AnalysisRateLimit is how many analyses one IP may cause each minute,
+	// over HTTP and LMTP together; 0 lifts it.
+	AnalysisRateLimit uint
 	// TrustedProxies lists the reverse proxies allowed to set client IP
 	// headers. Empty, the default, trusts none.
 	TrustedProxies []string
+	// TrustedRelays lists the mail relays in front of the MTA whose Received
+	// header is believed about the sending IP. Never list a network that
+	// NATs arbitrary senders: they could then forge the IP counted.
+	TrustedRelays []string
 }
 
 // DatabaseConfig contains database connection settings
@@ -142,6 +149,8 @@ func DefaultConfig() *Config {
 		RateLimit:             1,        // is in fact 2 requests per 2 seconds per IP (default)
 		MaxMessageSize:        50 << 20, // 50 MiB, matching the largest message Gmail accepts
 		MaxConcurrentAnalyses: 4,
+		AnalysisRateLimit:     6,
+		TrustedRelays:         []string{"127.0.0.0/8", "::1/128"},
 		Database: DatabaseConfig{
 			Type: "sqlite",
 			DSN:  "happydeliver.db",
@@ -215,8 +224,7 @@ func ConsolidateConfig() (opts *Config, err error) {
 		return
 	}
 
-	// Make the client IP trust posture explicit: it decides whether the
-	// per-IP rate limit can be bypassed by forging a X-Forwarded-For header.
+	// Whether per-IP limits can be bypassed depends on it: say it at startup
 	if len(opts.TrustedProxies) > 0 {
 		log.Printf("Trusting client IP headers from: %s\n", strings.Join(opts.TrustedProxies, ", "))
 	} else {

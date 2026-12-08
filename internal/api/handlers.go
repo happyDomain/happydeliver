@@ -37,6 +37,7 @@ import (
 
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/model"
+	"git.happydns.org/happyDeliver/internal/quota"
 	"git.happydns.org/happyDeliver/internal/reputation"
 	"git.happydns.org/happyDeliver/internal/storage"
 	"git.happydns.org/happyDeliver/internal/utils"
@@ -64,15 +65,16 @@ type APIHandler struct {
 	admission analysisAdmission
 }
 
-// NewAPIHandler creates a new API handler
-func NewAPIHandler(store storage.Storage, cfg *config.Config, analyzer EmailAnalyzer, blacklist *reputation.Checker) *APIHandler {
+// NewAPIHandler creates a new API handler. analysesPerIP is the allowance in
+// analyses of each client IP, shared with the LMTP receiver; nil lifts it.
+func NewAPIHandler(store storage.Storage, cfg *config.Config, analyzer EmailAnalyzer, blacklist *reputation.Checker, analysesPerIP *quota.Limiter) *APIHandler {
 	return &APIHandler{
 		storage:   store,
 		config:    cfg,
 		analyzer:  analyzer,
 		blacklist: blacklist,
 		startTime: time.Now(),
-		admission: newAnalysisAdmission(cfg.MaxConcurrentAnalyses),
+		admission: newAnalysisAdmission(cfg.MaxConcurrentAnalyses, analysesPerIP),
 	}
 }
 

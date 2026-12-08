@@ -34,6 +34,7 @@ import (
 	"git.happydns.org/happyDeliver/internal/api"
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/lmtp"
+	"git.happydns.org/happyDeliver/internal/quota"
 	"git.happydns.org/happyDeliver/internal/reputation"
 	"git.happydns.org/happyDeliver/internal/storage"
 	"git.happydns.org/happyDeliver/pkg/analyzer"
@@ -62,12 +63,15 @@ func RunServer(cfg *config.Config) error {
 	cleanupSvc.Start(ctx)
 	defer cleanupSvc.Stop()
 
+	// Shared by HTTP and LMTP, so that neither side gets around the other
+	analyses := quota.New(cfg.AnalysisRateLimit, time.Minute)
+
 	// Shared by HTTP and LMTP, for the bounds to hold across both
 	probes := urlprobe.NewGate(urlprobe.MaxConcurrentProbes, urlprobe.MaxConcurrentProbesPerDomain, urlprobe.MaxConcurrentProbesPerAddress)
 
 	// Start LMTP server in background
 	go func() {
-		if err := lmtp.StartServer(cfg.Email.LMTPAddr, store, cfg, probes); err != nil {
+		if err := lmtp.StartServer(cfg.Email.LMTPAddr, store, cfg, analyses, probes); err != nil {
 			log.Fatalf("Failed to start LMTP server: %v", err)
 		}
 	}()
@@ -78,7 +82,7 @@ func RunServer(cfg *config.Config) error {
 
 	// Create API handler
 	blacklistChecker := reputation.NewChecker(blacklist.Provider(), cfg.Analysis.Blacklist)
-	handler := api.NewAPIHandler(store, cfg, analyzerAdapter, blacklistChecker)
+	handler := api.NewAPIHandler(store, cfg, analyzerAdapter, blacklistChecker, analyses)
 
 	// Keep the blacklist feed caches warm so no check pays for filling them
 	warmupSvc := NewBlacklistWarmupService(blacklistChecker, cfg)
