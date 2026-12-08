@@ -24,6 +24,13 @@ queue_minfree = 50000000
 # Transport maps - route test emails to happyDeliver analyzer
 transport_maps = pcre:/etc/postfix/transport_maps
 
+# Analyses running at once for received messages: each LMTP delivery runs
+# one analysis, which may fetch up to 100 URLs. happyDeliver's
+# -max-concurrent-analyses only bounds the API (uploads and reanalyses);
+# this bounds the mail side. Messages beyond it wait in the active queue and
+# are delivered as soon as a connection frees up, with no retry delay.
+lmtp_destination_concurrency_limit = __LMTP_CONCURRENCY__
+
 # Authentication milters
 # OpenDKIM for DKIM verification
 milter_default_action = accept
