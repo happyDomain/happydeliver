@@ -21,6 +21,17 @@ message_size_limit = 10485760
 mailbox_size_limit = 0
 queue_minfree = 50000000
 
+# Rate limit per SMTP client: every message accepted may start an
+# analysis that fetches up to 100 URLs. happyDeliver holds each sending IP
+# to -analysis-rate-limit new tests a minute and defers the rest at LMTP;
+# this turns a flood away at the SMTP stage already, before it fills the
+# queue. It counts every message, a resend for a test already analysed
+# included, hence a looser limit. $mynetworks is exempt. Keep it in line
+# with happyDeliver's -trusted-relay, which defaults to loopback.
+anvil_rate_time_unit = 60s
+smtpd_client_message_rate_limit = __MESSAGE_RATE_LIMIT__
+smtpd_client_recipient_rate_limit = __MESSAGE_RATE_LIMIT__
+
 # Transport maps - route test emails to happyDeliver analyzer
 transport_maps = pcre:/etc/postfix/transport_maps
 

@@ -6,6 +6,13 @@ echo "Starting happyDeliver container..."
 # Get environment variables with defaults
 [ -n "${HOSTNAME}" ] || HOSTNAME=$(hostname)
 HAPPYDELIVER_DOMAIN="${HAPPYDELIVER_DOMAIN:-happydeliver.local}"
+POSTFIX_MESSAGE_RATE_LIMIT="${POSTFIX_MESSAGE_RATE_LIMIT:-20}"
+case "${POSTFIX_MESSAGE_RATE_LIMIT}" in
+    ''|*[!0-9]*)
+        echo "POSTFIX_MESSAGE_RATE_LIMIT must be a number, got '${POSTFIX_MESSAGE_RATE_LIMIT}'" >&2
+        exit 1
+        ;;
+esac
 POSTFIX_LMTP_CONCURRENCY="${POSTFIX_LMTP_CONCURRENCY:-4}"
 case "${POSTFIX_LMTP_CONCURRENCY}" in
     ''|*[!0-9]*|0)
@@ -35,6 +42,7 @@ chown mail:mail /var/cache/authentication_milter /run/authentication_milter /var
 echo "Configuring Postfix..."
 sed -i "s/__HOSTNAME__/${HOSTNAME}/g" /etc/postfix/main.cf
 sed -i "s/__DOMAIN__/${HAPPYDELIVER_DOMAIN}/g" /etc/postfix/main.cf
+sed -i "s/__MESSAGE_RATE_LIMIT__/${POSTFIX_MESSAGE_RATE_LIMIT}/g" /etc/postfix/main.cf
 sed -i "s/__LMTP_CONCURRENCY__/${POSTFIX_LMTP_CONCURRENCY}/g" /etc/postfix/main.cf
 
 # Add certificates to postfix
