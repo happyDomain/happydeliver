@@ -242,7 +242,7 @@
 </script>
 
 <svelte:head>
-    <title>HappyDeliver. Test Your Email Deliverability.</title>
+    <title>HappyDeliver - Test Your Email Deliverability</title>
 </svelte:head>
 
 <!-- Hero Section -->
