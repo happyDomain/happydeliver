@@ -239,9 +239,8 @@ export function issueDocLinks(type: string): DocLink[] {
 
 /**
  * Where to look up, and ask for the removal of, a listing on the DNS blacklists this instance
- * queries by default. A list missing here (SORBS, whose site is gone, or one an instance adds)
- * still gets the generic advice; only the link is left out, rather than pointed at a page that
- * may not exist.
+ * queries by default. A list missing here (one an instance adds) still gets the generic advice;
+ * only the link is left out, rather than pointed at a page that may not exist.
  */
 const rblLookups: Record<string, DocLink> = {
     "zen.spamhaus.org": { label: "Spamhaus", url: "https://check.spamhaus.org/" },

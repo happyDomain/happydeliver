@@ -385,7 +385,7 @@ func TestGetBlacklistScore(t *testing.T) {
 				Checks:      listedOn("198.51.100.1", 1),
 				ListedCount: 1,
 			},
-			expectedScore: 92, // 100 - 1*100/12 = 92 (12 scoring lists = 14 default - 2 informational)
+			expectedScore: 91, // 100 - 1*100/11 = 91 (11 scoring lists = 13 default - 2 informational)
 		},
 		{
 			name: "Listed on 2 RBLs",
@@ -394,7 +394,7 @@ func TestGetBlacklistScore(t *testing.T) {
 				Checks:      listedOn("198.51.100.1", 2),
 				ListedCount: 2,
 			},
-			expectedScore: 84, // 100 - 2*100/12 = 84
+			expectedScore: 82, // 100 - 2*100/11 = 82
 		},
 		{
 			name: "Listed on 3 RBLs",
@@ -403,7 +403,7 @@ func TestGetBlacklistScore(t *testing.T) {
 				Checks:      listedOn("198.51.100.1", 3),
 				ListedCount: 3,
 			},
-			expectedScore: 75, // 100 - 3*100/12 = 75
+			expectedScore: 73, // 100 - 3*100/11 = 73
 		},
 		{
 			name: "Listed on 4+ RBLs",
@@ -412,7 +412,7 @@ func TestGetBlacklistScore(t *testing.T) {
 				Checks:      listedOn("198.51.100.1", 4),
 				ListedCount: 4,
 			},
-			expectedScore: 67, // 100 - 4*100/12 = 67
+			expectedScore: 64, // 100 - 4*100/11 = 64
 		},
 	}
 
@@ -462,7 +462,7 @@ func TestGetRBLsForIP(t *testing.T) {
 			"198.51.100.1": {
 				{Rbl: "zen.spamhaus.org", Listed: true},
 				{Rbl: "bl.spamcop.net", Listed: true},
-				{Rbl: "dnsbl.sorbs.net", Listed: false},
+				{Rbl: "bl.mailspike.net", Listed: false},
 			},
 			"198.51.100.2": {
 				{Rbl: "zen.spamhaus.org", Listed: true},
@@ -537,13 +537,13 @@ func TestDefaultRBLs(t *testing.T) {
 // Each listing is an issue of the address listed, charged its share of the
 // score; network-wide lists cost their flat penalty once between them.
 func TestListingIssues(t *testing.T) {
-	checker := NewRBLChecker(0, []string{"zen.spamhaus.org", "dnsbl.sorbs.net", "cbl.abuseat.org", "dnsbl-2.uceprotect.net", "dnsbl-3.uceprotect.net"}, true)
+	checker := NewRBLChecker(0, []string{"zen.spamhaus.org", "bl.mailspike.net", "cbl.abuseat.org", "dnsbl-2.uceprotect.net", "dnsbl-3.uceprotect.net"}, true)
 	results := &DNSListResults{
 		IPsChecked: []string{"192.0.2.1", "198.51.100.2"},
 		Checks: map[string][]model.BlacklistCheck{
 			"192.0.2.1": {
 				{Rbl: "zen.spamhaus.org", Listed: true},
-				{Rbl: "dnsbl.sorbs.net", Listed: true},
+				{Rbl: "bl.mailspike.net", Listed: true},
 				{Rbl: "dnsbl-2.uceprotect.net", Listed: true},
 			},
 			"198.51.100.2": {
@@ -590,7 +590,7 @@ func TestListingIssues(t *testing.T) {
 // A single address looked up on its own is scored as a report scores it,
 // from its checks: the counts of a lookup do not tell its lists apart.
 func TestCalculateScoreReadsTheChecks(t *testing.T) {
-	checker := NewRBLChecker(0, []string{"zen.spamhaus.org", "dnsbl.sorbs.net", "dnsbl-2.uceprotect.net", "dnsbl-3.uceprotect.net"}, false)
+	checker := NewRBLChecker(0, []string{"zen.spamhaus.org", "bl.mailspike.net", "dnsbl-2.uceprotect.net", "dnsbl-3.uceprotect.net"}, false)
 	results := &DNSListResults{
 		IPsChecked:  []string{"192.0.2.1"},
 		Checks:      map[string][]model.BlacklistCheck{"192.0.2.1": {{Rbl: "zen.spamhaus.org", Listed: true}}},
@@ -700,8 +700,8 @@ func TestCalculateScoreForASingleAddress(t *testing.T) {
 	}{
 		{"not listed", nil, 100},
 		// A scoring list costs its share, not the flat penalty of an informational one
-		{"listed on a scoring list", []string{"zen.spamhaus.org"}, 92},
-		{"listed on three scoring lists", []string{"zen.spamhaus.org", "bl.spamcop.net", "b.barracudacentral.org"}, 75},
+		{"listed on a scoring list", []string{"zen.spamhaus.org"}, 91},
+		{"listed on three scoring lists", []string{"zen.spamhaus.org", "bl.spamcop.net", "b.barracudacentral.org"}, 73},
 		{"listed on an informational list", []string{"dnsbl-3.uceprotect.net"}, 94},
 	}
 
