@@ -265,8 +265,6 @@ const rblLookups: Record<string, DocLink> = {
     "dnsbl.dronebl.org": { label: "DroneBL", url: "https://dronebl.org/lookup" },
     "bl.mailspike.net": { label: "Mailspike", url: "https://mailspike.io/ip_verify" },
     "z.mailspike.net": { label: "Mailspike", url: "https://mailspike.io/ip_verify" },
-    "bl.rbl-dns.com": { label: "RBL-DNS", url: "https://www.rbl-dns.com/bl" },
-    "bl.nszones.com": { label: "NSZones", url: "https://www.nszones.com/bl" },
 };
 
 export function rblLookupLink(rbl: string): DocLink | undefined {

@@ -77,8 +77,6 @@ var DefaultRBLs = []string{
 	"dnsbl.dronebl.org",      // DroneBL
 	"bl.mailspike.net",       // Mailspike BL
 	"z.mailspike.net",        // Mailspike Z
-	"bl.rbl-dns.com",         // RBL-DNS
-	"bl.nszones.com",         // NSZones
 }
 
 // DefaultInformationalRBLs lists RBLs that are checked but not counted proportionally:
