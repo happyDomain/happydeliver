@@ -67,16 +67,18 @@ var (
 
 // DefaultRBLs is a list of commonly used RBL providers
 var DefaultRBLs = []string{
-	"zen.spamhaus.org",       // Spamhaus combined list
-	"bl.spamcop.net",         // SpamCop
-	"b.barracudacentral.org", // Barracuda
-	"dnsbl-1.uceprotect.net", // UCEPROTECT Level 1
-	"dnsbl-2.uceprotect.net", // UCEPROTECT Level 2 (informational)
-	"dnsbl-3.uceprotect.net", // UCEPROTECT Level 3 (informational)
-	"psbl.surriel.com",       // PSBL
-	"dnsbl.dronebl.org",      // DroneBL
-	"bl.mailspike.net",       // Mailspike BL
-	"z.mailspike.net",        // Mailspike Z
+	"zen.spamhaus.org",        // Spamhaus combined list
+	"bl.spamcop.net",          // SpamCop
+	"b.barracudacentral.org",  // Barracuda
+	"dnsbl-1.uceprotect.net",  // UCEPROTECT Level 1
+	"dnsbl-2.uceprotect.net",  // UCEPROTECT Level 2 (informational)
+	"dnsbl-3.uceprotect.net",  // UCEPROTECT Level 3 (informational)
+	"psbl.surriel.com",        // PSBL
+	"dnsbl.dronebl.org",       // DroneBL
+	"bl.mailspike.net",        // Mailspike BL
+	"z.mailspike.net",         // Mailspike Z
+	"bl.spameatingmonkey.net", // SEM-BLACK: spamtrap hits
+	"bl.blocklist.de",         // blocklist.de: hosts seen attacking servers
 }
 
 // DefaultInformationalRBLs lists RBLs that are checked but not counted proportionally:

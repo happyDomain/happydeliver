@@ -385,7 +385,7 @@ func TestGetBlacklistScore(t *testing.T) {
 				Checks:      listedOn("198.51.100.1", 1),
 				ListedCount: 1,
 			},
-			expectedScore: 88, // 100 - 1*100/8 = 87.5, rounded to 88 (8 scoring lists = 10 default - 2 informational)
+			expectedScore: 90, // 100 - 1*100/10 = 90 (10 scoring lists = 12 default - 2 informational)
 		},
 		{
 			name: "Listed on 2 RBLs",
@@ -394,7 +394,7 @@ func TestGetBlacklistScore(t *testing.T) {
 				Checks:      listedOn("198.51.100.1", 2),
 				ListedCount: 2,
 			},
-			expectedScore: 75, // 100 - 2*100/8 = 75
+			expectedScore: 80, // 100 - 2*100/10 = 80
 		},
 		{
 			name: "Listed on 3 RBLs",
@@ -403,7 +403,7 @@ func TestGetBlacklistScore(t *testing.T) {
 				Checks:      listedOn("198.51.100.1", 3),
 				ListedCount: 3,
 			},
-			expectedScore: 63, // 100 - 3*100/8 = 62.5, rounded to 63
+			expectedScore: 70, // 100 - 3*100/10 = 70
 		},
 		{
 			name: "Listed on 4+ RBLs",
@@ -412,7 +412,7 @@ func TestGetBlacklistScore(t *testing.T) {
 				Checks:      listedOn("198.51.100.1", 4),
 				ListedCount: 4,
 			},
-			expectedScore: 50, // 100 - 4*100/8 = 50
+			expectedScore: 60, // 100 - 4*100/10 = 60
 		},
 	}
 
@@ -700,8 +700,8 @@ func TestCalculateScoreForASingleAddress(t *testing.T) {
 	}{
 		{"not listed", nil, 100},
 		// A scoring list costs its share, not the flat penalty of an informational one
-		{"listed on a scoring list", []string{"zen.spamhaus.org"}, 88},
-		{"listed on three scoring lists", []string{"zen.spamhaus.org", "bl.spamcop.net", "b.barracudacentral.org"}, 63},
+		{"listed on a scoring list", []string{"zen.spamhaus.org"}, 90},
+		{"listed on three scoring lists", []string{"zen.spamhaus.org", "bl.spamcop.net", "b.barracudacentral.org"}, 70},
 		{"listed on an informational list", []string{"dnsbl-3.uceprotect.net"}, 94},
 	}
 

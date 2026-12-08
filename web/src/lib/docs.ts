@@ -265,6 +265,11 @@ const rblLookups: Record<string, DocLink> = {
     "dnsbl.dronebl.org": { label: "DroneBL", url: "https://dronebl.org/lookup" },
     "bl.mailspike.net": { label: "Mailspike", url: "https://mailspike.io/ip_verify" },
     "z.mailspike.net": { label: "Mailspike", url: "https://mailspike.io/ip_verify" },
+    "bl.spameatingmonkey.net": {
+        label: "Spam Eating Monkey",
+        url: "https://spameatingmonkey.com/lookup",
+    },
+    "bl.blocklist.de": { label: "blocklist.de", url: "https://www.blocklist.de/en/search.html" },
 };
 
 export function rblLookupLink(rbl: string): DocLink | undefined {
