@@ -96,6 +96,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          description: Too many analyses are running on this instance; retry after the delay given in Retry-After
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /test/{id}:
     get:
@@ -257,6 +263,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '500':
           description: Internal server error during reanalysis
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Too many analyses are running on this instance; retry after the delay given in Retry-After
           content:
             application/json:
               schema:

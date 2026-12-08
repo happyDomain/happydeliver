@@ -59,6 +59,9 @@ type APIHandler struct {
 	analyzer  EmailAnalyzer
 	blacklist *reputation.Checker
 	startTime time.Time
+
+	// admission decides whether an upload or a reanalysis may start
+	admission analysisAdmission
 }
 
 // NewAPIHandler creates a new API handler
@@ -69,6 +72,7 @@ func NewAPIHandler(store storage.Storage, cfg *config.Config, analyzer EmailAnal
 		analyzer:  analyzer,
 		blacklist: blacklist,
 		startTime: time.Now(),
+		admission: newAnalysisAdmission(cfg.MaxConcurrentAnalyses),
 	}
 }
 
@@ -155,6 +159,12 @@ func (h *APIHandler) UploadEml(c *gin.Context) {
 		})
 		return
 	}
+
+	release, ok := h.admission.admit(c)
+	if !ok {
+		return
+	}
+	defer release()
 
 	// An upload gets its own test ID, exactly like an address handed out by CreateTest
 	testID := uuid.New()
@@ -332,6 +342,12 @@ func (h *APIHandler) ReanalyzeReport(c *gin.Context, id string) {
 		})
 		return
 	}
+
+	release, ok := h.admission.admit(c)
+	if !ok {
+		return
+	}
+	defer release()
 
 	// Re-analyze the email using the current analyzer, keeping the provenance recorded when
 	// the report was first generated: reanalyzing an upload as a received message would

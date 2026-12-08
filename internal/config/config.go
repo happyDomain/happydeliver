@@ -55,6 +55,10 @@ type Config struct {
 	DisableTestList  bool          // Disable the public test listing endpoint
 	DisableEmlUpload bool          // Disable the EML file upload endpoint
 	MaxMessageSize   int64         // Maximum size in bytes of a message, whether received over LMTP or uploaded as EML
+	// MaxConcurrentAnalyses bounds the uploads and reanalyses running at
+	// once; 0 lifts it. Received messages are bounded by the MTA's LMTP
+	// concurrency instead.
+	MaxConcurrentAnalyses uint
 	// TrustedProxies lists the reverse proxies allowed to set client IP
 	// headers. Empty, the default, trusts none.
 	TrustedProxies []string
@@ -130,11 +134,12 @@ type BlacklistConfig struct {
 // DefaultConfig returns a configuration with sensible defaults
 func DefaultConfig() *Config {
 	return &Config{
-		DevProxy:        "",
-		Bind:            ":8080",
-		ReportRetention: 0,        // Keep reports forever by default
-		RateLimit:       1,        // is in fact 2 requests per 2 seconds per IP (default)
-		MaxMessageSize:  50 << 20, // 50 MiB, matching the largest message Gmail accepts
+		DevProxy:              "",
+		Bind:                  ":8080",
+		ReportRetention:       0,        // Keep reports forever by default
+		RateLimit:             1,        // is in fact 2 requests per 2 seconds per IP (default)
+		MaxMessageSize:        50 << 20, // 50 MiB, matching the largest message Gmail accepts
+		MaxConcurrentAnalyses: 4,
 		Database: DatabaseConfig{
 			Type: "sqlite",
 			DSN:  "happydeliver.db",
