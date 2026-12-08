@@ -57,8 +57,9 @@ const (
 	// userAgent identifies the analyzer to the servers it probes.
 	userAgent = "happyDeliver/1.0 (Email Deliverability Tester)"
 	// MaxRedirects is how many redirections a URL may walk through before
-	// the probe gives up on it.
-	MaxRedirects = 10
+	// the probe gives up on it. ESP click trackers seldom take more than 3 or
+	// 4, and each further hop is one more request to a third party.
+	MaxRedirects = 6
 	// concurrency bounds the probes running at the same time. A
 	// message carrying thirty links must not open thirty connections at once,
 	// nor check them one after the other.
