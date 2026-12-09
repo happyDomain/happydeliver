@@ -24,7 +24,6 @@ package web
 import (
 	"encoding/json"
 	"flag"
-	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -151,13 +150,13 @@ const bootCleanupScript = `<script>
 </script>`
 
 // buildIndexTemplate turns the raw index.html into the served template: it
-// injects the boot cleanup script and the og:url meta right before </head> and
+// injects the boot cleanup script and the custom Head right before </head> and
 // the custom Body right before </body>. Both the embedded and dev-proxy paths
 // build the template through here so the injection stays identical.
 func buildIndexTemplate(raw []byte) *template.Template {
 	v := strings.Replace(
 		strings.Replace(string(raw),
-			"</head>", bootCleanupScript+`{{ .Head }}<meta property="og:url" content="{{ .RootURL }}"></head>`, 1),
+			"</head>", bootCleanupScript+"{{ .Head }}</head>", 1),
 		"</body>", "{{ .Body }}</body>", 1)
 	return template.Must(template.New("index.html").Parse(v))
 }
@@ -338,9 +337,8 @@ func serveOrReverse(forced_url string, cfg *config.Config) gin.HandlerFunc {
 						setCacheControl(c, cacheNone)
 
 						if err := indexTpl.ExecuteTemplate(c.Writer, "index.html", map[string]string{
-							"Body":    CustomBodyHTML,
-							"Head":    CustomHeadHTML,
-							"RootURL": fmt.Sprintf("https://%s/", c.Request.Host),
+							"Body": CustomBodyHTML,
+							"Head": CustomHeadHTML,
 						}); err != nil {
 							log.Println("Unable to return index.html:", err.Error())
 						}
@@ -367,9 +365,8 @@ func serveOrReverse(forced_url string, cfg *config.Config) gin.HandlerFunc {
 
 			// Serve template
 			if err := indexTpl.ExecuteTemplate(c.Writer, "index.html", map[string]string{
-				"Body":    CustomBodyHTML,
-				"Head":    CustomHeadHTML,
-				"RootURL": fmt.Sprintf("https://%s/", c.Request.Host),
+				"Body": CustomBodyHTML,
+				"Head": CustomHeadHTML,
 			}); err != nil {
 				log.Println("Unable to return index.html:", err.Error())
 			}
