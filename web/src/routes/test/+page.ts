@@ -4,6 +4,7 @@ import { createTest as apiCreateTest } from "#lib/api/index.js";
 
 export const prerender = false;
 export const ssr = false;
+export const trailingSlash = "always";
 
 export const load: Load = async () => {
     let response;

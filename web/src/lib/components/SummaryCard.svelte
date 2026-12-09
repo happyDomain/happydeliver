@@ -646,7 +646,7 @@
                     {/if}
                     Anything missing reflects that message's own path, not a misconfiguration of this
                     instance.
-                    <a href={resolve("test")}>Send the message to a test address</a>
+                    <a href={resolve("test/")}>Send the message to a test address</a>
                     to have it checked here instead.
                 </p>
             </div>

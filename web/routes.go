@@ -24,6 +24,7 @@ package web
 import (
 	"encoding/json"
 	"flag"
+	"html"
 	"io"
 	"io/fs"
 	"log"
@@ -33,6 +34,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"text/template"
 
 	"github.com/gin-gonic/gin"
@@ -41,9 +43,19 @@ import (
 )
 
 var (
-	indexTpl       *template.Template
 	CustomBodyHTML = ""
 	CustomHeadHTML = ""
+)
+
+// fallbackPage is the shell adapter-static writes for the routes it does not
+// prerender: the SPA renders them in the browser.
+const fallbackPage = "200.html"
+
+var (
+	// pageTpls caches the served template of each page file, by its path
+	// in build/.
+	pageTpls   = map[string]*template.Template{}
+	pageTplsMu sync.Mutex
 )
 
 // staleReloadJS is served (with a 200) in place of a 404 when a client requests
@@ -149,16 +161,85 @@ const bootCleanupScript = `<script>
 })();
 </script>`
 
-// buildIndexTemplate turns the raw index.html into the served template: it
-// injects the boot cleanup script and the custom Head right before </head> and
-// the custom Body right before </body>. Both the embedded and dev-proxy paths
-// build the template through here so the injection stays identical.
+// buildIndexTemplate turns a raw page into the served template: it injects
+// the boot cleanup script, the page Meta and the custom Head right before
+// </head> and the custom Body right before </body>. Both the embedded and
+// dev-proxy paths build the template through here so the injection stays
+// identical.
 func buildIndexTemplate(raw []byte) *template.Template {
 	v := strings.Replace(
 		strings.Replace(string(raw),
-			"</head>", bootCleanupScript+"{{ .Head }}</head>", 1),
+			"</head>", bootCleanupScript+"{{ .Meta }}{{ .Head }}</head>", 1),
 		"</body>", "{{ .Body }}</body>", 1)
 	return template.Must(template.New("index.html").Parse(v))
+}
+
+// pageFile returns the file in build/ to serve for urlPath: the page
+// prerendered for it (a route with a trailing slash, written as its
+// index.html), or the fallback shell.
+func pageFile(urlPath string) string {
+	name := path.Join(strings.TrimPrefix(path.Clean("/"+urlPath), "/"), "index.html")
+	if _, err := fs.Stat(_assets, path.Join("build", name)); err == nil {
+		return name
+	}
+	return fallbackPage
+}
+
+// pageTemplate builds the template of a page file only once: the embedded
+// pages never change.
+func pageTemplate(name string) (*template.Template, error) {
+	pageTplsMu.Lock()
+	defer pageTplsMu.Unlock()
+
+	if tpl, ok := pageTpls[name]; ok {
+		return tpl, nil
+	}
+
+	raw, err := fs.ReadFile(_assets, path.Join("build", name))
+	if err != nil {
+		return nil, err
+	}
+
+	tpl := buildIndexTemplate(raw)
+	pageTpls[name] = tpl
+	return tpl, nil
+}
+
+// pageMeta is what the <head> of a page served from the fallback shell says
+// about it. The prerendered pages carry their own, from their <svelte:head>.
+type pageMeta struct {
+	Title       string
+	Description string
+}
+
+// defaultMeta describes the application as a whole.
+var defaultMeta = pageMeta{
+	Title:       "HappyDeliver - Test Your Email Deliverability",
+	Description: "Get detailed insights into your email configuration, authentication, spam score, and more. Open-source, self-hosted, and privacy-focused.",
+}
+
+// HTML renders the meta as the tags a search engine or a link preview reads,
+// the same ones the PageMeta component writes.
+func (m pageMeta) HTML() string {
+	title := html.EscapeString(m.Title)
+	description := html.EscapeString(m.Description)
+
+	return "<title>" + title + "</title>" +
+		`<meta name="description" content="` + description + `">` +
+		`<meta property="og:title" content="` + title + `">` +
+		`<meta property="og:description" content="` + description + `">`
+}
+
+func renderPage(c *gin.Context, tpl *template.Template, meta string) {
+	setCacheControl(c, cacheNone)
+
+	if err := tpl.Execute(c.Writer, map[string]string{
+		"Body": CustomBodyHTML,
+		"Head": CustomHeadHTML,
+		"Meta": meta,
+	}); err != nil {
+		log.Println("Unable to return page:", err.Error())
+	}
 }
 
 func init() {
@@ -270,6 +351,9 @@ func DeclareRoutes(cfg *config.Config, router *gin.Engine) {
 		router.GET("/home/*_", serveOrReverse("", cfg))
 	}
 	router.GET("/_app/", serveOrReverse("", cfg))
+	// env.js, which the client imports once a route is prerendered, and
+	// version.json
+	router.GET("/_app/:file", serveOrReverse("", cfg))
 	router.GET(immutableAssetPrefix+"*_", serveOrReverse("", cfg))
 
 	router.GET("/", serveOrReverse("/", cfg))
@@ -332,16 +416,8 @@ func serveOrReverse(forced_url string, cfg *config.Config) gin.HandlerFunc {
 
 						v, _ := io.ReadAll(resp.Body)
 
-						indexTpl = buildIndexTemplate(v)
-
-						setCacheControl(c, cacheNone)
-
-						if err := indexTpl.ExecuteTemplate(c.Writer, "index.html", map[string]string{
-							"Body": CustomBodyHTML,
-							"Head": CustomHeadHTML,
-						}); err != nil {
-							log.Println("Unable to return index.html:", err.Error())
-						}
+						// The dev server renders each page's own <svelte:head>.
+						renderPage(c, buildIndexTemplate(v), "")
 					}
 				}
 			}
@@ -351,25 +427,23 @@ func serveOrReverse(forced_url string, cfg *config.Config) gin.HandlerFunc {
 			c.String(http.StatusNotFound, "404 Page not found - interface not embedded in binary, please compile with -tags web")
 		}
 	} else if forced_url == "/" {
-		// Serve altered index.html
+		// Serve the page prerendered for this route, or the SPA shell
 		return func(c *gin.Context) {
-			if indexTpl == nil {
-				// Create template from file
-				f, _ := Assets.Open("index.html")
-				v, _ := io.ReadAll(f)
+			file := pageFile(c.Request.URL.Path)
 
-				indexTpl = buildIndexTemplate(v)
+			tpl, err := pageTemplate(file)
+			if err != nil {
+				log.Println("Unable to load page:", err.Error())
+				http.Error(c.Writer, "Page not found", http.StatusInternalServerError)
+				return
 			}
 
-			setCacheControl(c, cacheNone)
-
-			// Serve template
-			if err := indexTpl.ExecuteTemplate(c.Writer, "index.html", map[string]string{
-				"Body": CustomBodyHTML,
-				"Head": CustomHeadHTML,
-			}); err != nil {
-				log.Println("Unable to return index.html:", err.Error())
+			meta := ""
+			if file == fallbackPage {
+				meta = defaultMeta.HTML()
 			}
+
+			renderPage(c, tpl, meta)
 		}
 	} else if forced_url != "" {
 		// Serve forced_url

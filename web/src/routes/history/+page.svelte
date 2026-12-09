@@ -46,7 +46,7 @@
     });
 
     function pageHref(n: number): string {
-        return n <= 1 ? resolve("/history") : `${resolve("/history")}?page=${n}`;
+        return n <= 1 ? resolve("history/") : `${resolve("history/")}?page=${n}`;
     }
 
     async function createTest() {

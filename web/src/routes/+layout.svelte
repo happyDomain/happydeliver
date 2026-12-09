@@ -47,7 +47,7 @@
             {#if $appConfig.test_list_enabled}
                 <ul class="navbar-nav me-auto">
                     <li class="nav-item">
-                        <a class="btn btn-sm btn-link btn-nav-tool" href={resolve("history")}
+                        <a class="btn btn-sm btn-link btn-nav-tool" href={resolve("history/")}
                             ><i class="bi bi-clock-history me-1"></i>History</a
                         >
                     </li>

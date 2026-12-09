@@ -2,6 +2,8 @@
     import { goto } from "$app/navigation";
     import { resolve } from "$app/paths";
 
+    import { PageMeta } from "#lib/components/index.js";
+
     let domain = $state("");
     let selector = $state("default");
     let localPart = $state("");
@@ -50,9 +52,10 @@
     }
 </script>
 
-<svelte:head>
-    <title>BIMI Checker - HappyDeliver</title>
-</svelte:head>
+<PageMeta
+    title="BIMI Checker - HappyDeliver"
+    description="Validate the BIMI record a domain publishes, the logo it points at and the Verified Mark Certificate that vouches for it, without sending an email."
+/>
 
 <div class="container py-5">
     <div class="row">
@@ -222,7 +225,7 @@
                                 Test a Real Message
                             </a>
 
-                            <a href={resolve("domain")} class="btn btn-sm btn-outline-secondary">
+                            <a href={resolve("domain/")} class="btn btn-sm btn-outline-secondary">
                                 <i class="bi bi-globe me-1"></i>
                                 Test the Whole Domain
                             </a>

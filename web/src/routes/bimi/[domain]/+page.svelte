@@ -183,7 +183,7 @@
                         BIMI Check
                     </h1>
 
-                    <a href={resolve("bimi")} class="btn btn-outline-secondary">
+                    <a href={resolve("bimi/")} class="btn btn-outline-secondary">
                         <i class="bi bi-arrow-left me-2"></i>
                         Check Another Domain
                     </a>

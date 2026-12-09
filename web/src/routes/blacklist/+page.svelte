@@ -2,6 +2,8 @@
     import { goto } from "$app/navigation";
     import { resolve } from "$app/paths";
 
+    import { PageMeta } from "#lib/components/index.js";
+
     import { appConfig } from "#lib/stores/config.js";
 
     let ip = $state("");
@@ -38,9 +40,10 @@
     }
 </script>
 
-<svelte:head>
-    <title>Blacklist Check - HappyDeliver</title>
-</svelte:head>
+<PageMeta
+    title="Blacklist Check - HappyDeliver"
+    description="Test an IP address against multiple DNS-based blacklists (RBLs) to check its reputation."
+/>
 
 <div class="container py-5">
     <div class="row">
@@ -164,7 +167,7 @@
                     Send Test Email
                 </a>
 
-                <a href={resolve("domain")} class="btn btn-sm btn-outline-primary ms-1">
+                <a href={resolve("domain/")} class="btn btn-sm btn-outline-primary ms-1">
                     <i class="bi bi-shield-shaded me-1"></i>
                     Check a Domain
                 </a>

@@ -4,7 +4,7 @@
 
     import { createTest as apiCreateTest, listTests, uploadEml } from "#lib/api/index.js";
     import type { TestSummary } from "#lib/api/types.gen.js";
-    import { FeatureCard, HowItWorksStep, HistoryTable } from "#lib/components/index.js";
+    import { FeatureCard, HowItWorksStep, HistoryTable, PageMeta } from "#lib/components/index.js";
     import { apiMessage } from "#lib/errors.js";
     import { appConfig } from "#lib/stores/config.js";
 
@@ -133,7 +133,7 @@
             description:
                 "MX, SPF, DMARC and BIMI records of any domain, verified without sending a single email.",
             variant: "primary" as const,
-            href: resolve("domain"),
+            href: resolve("domain/"),
             linkLabel: "Check a domain",
         },
         {
@@ -142,7 +142,7 @@
             description:
                 "Brand Indicators for Message Identification: record, logo and Verified Mark Certificate.",
             variant: "success" as const,
-            href: resolve("bimi"),
+            href: resolve("bimi/"),
             linkLabel: "Check a BIMI record",
         },
         {
@@ -151,7 +151,7 @@
             description:
                 "Check whether an IP is listed in major DNS-based blacklists (RBLs) and whitelists.",
             variant: "danger" as const,
-            href: resolve("blacklist"),
+            href: resolve("blacklist/"),
             linkLabel: "Check an IP",
         },
         {
@@ -160,7 +160,7 @@
             description:
                 "Domain blocklists and phishing feeds, registration age, and disposable domain detection.",
             variant: "secondary" as const,
-            href: resolve("domain"),
+            href: resolve("domain/"),
             linkLabel: "Check a domain",
         },
         {
@@ -241,9 +241,10 @@
     ];
 </script>
 
-<svelte:head>
-    <title>HappyDeliver - Test Your Email Deliverability</title>
-</svelte:head>
+<PageMeta
+    title="HappyDeliver - Test Your Email Deliverability"
+    description="Get detailed insights into your email configuration, authentication, spam score, and more. Open-source, self-hosted, and privacy-focused."
+/>
 
 <!-- Hero Section -->
 <section
@@ -339,7 +340,7 @@
                 <div class="col-lg-10 mx-auto">
                     <HistoryTable tests={recentTests} />
                     <div class="text-center mt-4">
-                        <a href={resolve("history")} class="btn btn-outline-primary">
+                        <a href={resolve("history/")} class="btn btn-outline-primary">
                             <i class="bi bi-clock-history me-2"></i>
                             View All Tests
                         </a>

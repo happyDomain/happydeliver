@@ -2,6 +2,8 @@
     import { goto } from "$app/navigation";
     import { resolve } from "$app/paths";
 
+    import { PageMeta } from "#lib/components/index.js";
+
     let domain = $state("");
     let error = $state<string | null>(null);
 
@@ -32,9 +34,10 @@
     }
 </script>
 
-<svelte:head>
-    <title>Domain Test - HappyDeliver</title>
-</svelte:head>
+<PageMeta
+    title="Domain Test - HappyDeliver"
+    description="Check your domain's email DNS records (MX, SPF, DMARC, BIMI) without sending an email."
+/>
 
 <div class="container py-5">
     <div class="row">

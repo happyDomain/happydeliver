@@ -69,7 +69,7 @@
                 <div class="d-flex align-items-center justify-content-between">
                     <h1 class="h2 mb-0"><i class="bi bi-globe me-2"></i>Domain Analysis</h1>
 
-                    <a href={resolve("domain")} class="btn btn-outline-secondary">
+                    <a href={resolve("domain/")} class="btn btn-outline-secondary">
                         <i class="bi bi-arrow-left me-2"></i>
                         Test Another Domain
                     </a>

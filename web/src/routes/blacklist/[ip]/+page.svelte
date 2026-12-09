@@ -68,7 +68,7 @@
                         Blacklist Analysis
                     </h1>
 
-                    <a href={resolve("blacklist")} class="btn btn-outline-secondary">
+                    <a href={resolve("blacklist/")} class="btn btn-outline-secondary">
                         <i class="bi bi-arrow-left me-2"></i>
                         Check Another IP
                     </a>

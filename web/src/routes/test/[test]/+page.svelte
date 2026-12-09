@@ -498,7 +498,7 @@
             <!-- Action Buttons -->
             <div class="row">
                 <div class="col-12 text-center">
-                    <a href={resolve("test")} class="btn btn-primary btn-lg">
+                    <a href={resolve("test/")} class="btn btn-primary btn-lg">
                         <i class="bi bi-arrow-repeat me-2"></i>
                         Test Another Email
                     </a>
