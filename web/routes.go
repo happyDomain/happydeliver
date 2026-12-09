@@ -24,7 +24,6 @@ package web
 import (
 	"encoding/json"
 	"flag"
-	"html"
 	"io"
 	"io/fs"
 	"log"
@@ -205,31 +204,6 @@ func pageTemplate(name string) (*template.Template, error) {
 	return tpl, nil
 }
 
-// pageMeta is what the <head> of a page served from the fallback shell says
-// about it. The prerendered pages carry their own, from their <svelte:head>.
-type pageMeta struct {
-	Title       string
-	Description string
-}
-
-// defaultMeta describes the application as a whole.
-var defaultMeta = pageMeta{
-	Title:       "HappyDeliver - Test Your Email Deliverability",
-	Description: "Get detailed insights into your email configuration, authentication, spam score, and more. Open-source, self-hosted, and privacy-focused.",
-}
-
-// HTML renders the meta as the tags a search engine or a link preview reads,
-// the same ones the PageMeta component writes.
-func (m pageMeta) HTML() string {
-	title := html.EscapeString(m.Title)
-	description := html.EscapeString(m.Description)
-
-	return "<title>" + title + "</title>" +
-		`<meta name="description" content="` + description + `">` +
-		`<meta property="og:title" content="` + title + `">` +
-		`<meta property="og:description" content="` + description + `">`
-}
-
 func renderPage(c *gin.Context, tpl *template.Template, meta string) {
 	setCacheControl(c, cacheNone)
 
@@ -307,7 +281,7 @@ func applyAssetCacheControl(c *gin.Context) {
 	}
 }
 
-func DeclareRoutes(cfg *config.Config, router *gin.Engine) {
+func DeclareRoutes(cfg *config.Config, store reportSummaries, router *gin.Engine) {
 	appConfig := map[string]interface{}{}
 
 	if cfg.ReportRetention > 0 {
@@ -356,16 +330,18 @@ func DeclareRoutes(cfg *config.Config, router *gin.Engine) {
 	router.GET("/_app/:file", serveOrReverse("", cfg))
 	router.GET(immutableAssetPrefix+"*_", serveOrReverse("", cfg))
 
-	router.GET("/", serveOrReverse("/", cfg))
-	router.GET("/blacklist/", serveOrReverse("/", cfg))
-	router.GET("/blacklist/:ip", serveOrReverse("/", cfg))
-	router.GET("/bimi/", serveOrReverse("/", cfg))
-	router.GET("/bimi/:domain", serveOrReverse("/", cfg))
-	router.GET("/domain/", serveOrReverse("/", cfg))
-	router.GET("/domain/:domain", serveOrReverse("/", cfg))
-	router.GET("/test/", serveOrReverse("/", cfg))
-	router.GET("/test/:testid", serveOrReverse("/", cfg))
-	router.GET("/history/", serveOrReverse("/", cfg))
+	// The forms are prerendered, with their own <head>.
+	router.GET("/", page(cfg, fixedMeta(defaultMeta)))
+	router.GET("/blacklist/", page(cfg, fixedMeta(defaultMeta)))
+	router.GET("/bimi/", page(cfg, fixedMeta(defaultMeta)))
+	router.GET("/domain/", page(cfg, fixedMeta(defaultMeta)))
+
+	router.GET("/blacklist/:ip", page(cfg, checkMeta("ip", "Blacklist Check", blacklistDescription, displayIP)))
+	router.GET("/bimi/:domain", page(cfg, checkMeta("domain", "BIMI Checker", bimiDescription, displayDomain)))
+	router.GET("/domain/:domain", page(cfg, checkMeta("domain", "Domain Test", domainDescription, displayDomain)))
+	router.GET("/test/", page(cfg, noIndexMeta))
+	router.GET("/test/:testid", page(cfg, reportMeta(store)))
+	router.GET("/history/", page(cfg, historyMeta))
 	router.GET("/manifest.webmanifest", serveOrReverse("", cfg))
 	router.GET("/img/*path", serveOrReverse("", cfg))
 
@@ -373,9 +349,38 @@ func DeclareRoutes(cfg *config.Config, router *gin.Engine) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api") || strings.Contains(c.Request.Header.Get("Accept"), "application/json") {
 			c.JSON(404, gin.H{"code": "PAGE_NOT_FOUND", "errmsg": "Page not found"})
 		} else {
-			serveOrReverse("/", cfg)(c)
+			page(cfg, noIndexMeta)(c)
 		}
 	})
+}
+
+// page serves a page of the SPA, described by meta when it is not
+// prerendered.
+func page(cfg *config.Config, meta metaFunc) gin.HandlerFunc {
+	if cfg.DevProxy != "" || Assets == nil {
+		return serveOrReverse("/", cfg)
+	}
+	return servePage(meta)
+}
+
+func servePage(meta metaFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		file := pageFile(c.Request.URL.Path)
+
+		tpl, err := pageTemplate(file)
+		if err != nil {
+			log.Println("Unable to load page:", err.Error())
+			http.Error(c.Writer, "Page not found", http.StatusInternalServerError)
+			return
+		}
+
+		head := ""
+		if file == fallbackPage {
+			head = meta(c).HTML()
+		}
+
+		renderPage(c, tpl, head)
+	}
 }
 
 func serveOrReverse(forced_url string, cfg *config.Config) gin.HandlerFunc {
@@ -427,24 +432,7 @@ func serveOrReverse(forced_url string, cfg *config.Config) gin.HandlerFunc {
 			c.String(http.StatusNotFound, "404 Page not found - interface not embedded in binary, please compile with -tags web")
 		}
 	} else if forced_url == "/" {
-		// Serve the page prerendered for this route, or the SPA shell
-		return func(c *gin.Context) {
-			file := pageFile(c.Request.URL.Path)
-
-			tpl, err := pageTemplate(file)
-			if err != nil {
-				log.Println("Unable to load page:", err.Error())
-				http.Error(c.Writer, "Page not found", http.StatusInternalServerError)
-				return
-			}
-
-			meta := ""
-			if file == fallbackPage {
-				meta = defaultMeta.HTML()
-			}
-
-			renderPage(c, tpl, meta)
-		}
+		return servePage(noIndexMeta)
 	} else if forced_url != "" {
 		// Serve forced_url
 		return func(c *gin.Context) {

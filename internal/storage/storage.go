@@ -49,6 +49,7 @@ type Storage interface {
 	UpdateReport(testID uuid.UUID, reportJSON []byte) error
 	DeleteOldReports(olderThan time.Time) (int64, error)
 	ListReportSummaries(offset, limit int) ([]model.TestSummary, int64, error)
+	GetReportSummary(testID uuid.UUID) (*model.TestSummary, error)
 
 	// Close closes the database connection
 	Close() error
@@ -153,6 +154,48 @@ type reportSummaryRow struct {
 	CreatedAt  time.Time
 }
 
+// summarySelect is the column list reading a reportSummaryRow out of the
+// stored report JSON, without loading the report nor the raw email.
+func (s *DBStorage) summarySelect() (string, error) {
+	switch s.db.Dialector.Name() {
+	case "postgres":
+		return `test_id, ` +
+			`(convert_from(report_json, 'UTF8')::jsonb->>'score')::int as score, ` +
+			`convert_from(report_json, 'UTF8')::jsonb->>'grade' as grade, ` +
+			`convert_from(report_json, 'UTF8')::jsonb->'dns_results'->>'from_domain' as from_domain, ` +
+			`convert_from(report_json, 'UTF8')::jsonb->>'source' as source, ` +
+			`created_at`, nil
+	case "sqlite":
+		return `test_id, ` +
+			`json_extract(report_json, '$.score') as score, ` +
+			`json_extract(report_json, '$.grade') as grade, ` +
+			`json_extract(report_json, '$.dns_results.from_domain') as from_domain, ` +
+			`json_extract(report_json, '$.source') as source, ` +
+			`created_at`, nil
+	default:
+		return "", fmt.Errorf("report summaries not implemented in this database dialect")
+	}
+}
+
+func (r reportSummaryRow) summary() model.TestSummary {
+	s := model.TestSummary{
+		TestId:    utils.UUIDToBase32(r.TestID),
+		Score:     r.Score,
+		Grade:     model.TestSummaryGrade(r.Grade),
+		CreatedAt: r.CreatedAt,
+	}
+	if r.FromDomain != "" {
+		s.FromDomain = utils.PtrTo(r.FromDomain)
+	}
+	// Reports predating the source field were all received by this instance's MTA
+	if source := model.TestSummarySource(r.Source); source.Valid() {
+		s.Source = utils.PtrTo(source)
+	} else {
+		s.Source = utils.PtrTo(model.TestSummarySourceReceived)
+	}
+	return s
+}
+
 // ListReportSummaries returns a paginated list of lightweight report summaries
 func (s *DBStorage) ListReportSummaries(offset, limit int) ([]model.TestSummary, int64, error) {
 	var total int64
@@ -164,28 +207,13 @@ func (s *DBStorage) ListReportSummaries(offset, limit int) ([]model.TestSummary,
 		return []model.TestSummary{}, 0, nil
 	}
 
-	var selectExpr string
-	switch s.db.Dialector.Name() {
-	case "postgres":
-		selectExpr = `test_id, ` +
-			`(convert_from(report_json, 'UTF8')::jsonb->>'score')::int as score, ` +
-			`convert_from(report_json, 'UTF8')::jsonb->>'grade' as grade, ` +
-			`convert_from(report_json, 'UTF8')::jsonb->'dns_results'->>'from_domain' as from_domain, ` +
-			`convert_from(report_json, 'UTF8')::jsonb->>'source' as source, ` +
-			`created_at`
-	case "sqlite":
-		selectExpr = `test_id, ` +
-			`json_extract(report_json, '$.score') as score, ` +
-			`json_extract(report_json, '$.grade') as grade, ` +
-			`json_extract(report_json, '$.dns_results.from_domain') as from_domain, ` +
-			`json_extract(report_json, '$.source') as source, ` +
-			`created_at`
-	default:
-		return nil, 0, fmt.Errorf("history tests list not implemented in this database dialect")
+	selectExpr, err := s.summarySelect()
+	if err != nil {
+		return nil, 0, err
 	}
 
 	var rows []reportSummaryRow
-	err := s.db.Model(&Report{}).
+	err = s.db.Model(&Report{}).
 		Select(selectExpr).
 		Order("created_at DESC").
 		Offset(offset).
@@ -197,25 +225,36 @@ func (s *DBStorage) ListReportSummaries(offset, limit int) ([]model.TestSummary,
 
 	summaries := make([]model.TestSummary, 0, len(rows))
 	for _, r := range rows {
-		s := model.TestSummary{
-			TestId:    utils.UUIDToBase32(r.TestID),
-			Score:     r.Score,
-			Grade:     model.TestSummaryGrade(r.Grade),
-			CreatedAt: r.CreatedAt,
-		}
-		if r.FromDomain != "" {
-			s.FromDomain = utils.PtrTo(r.FromDomain)
-		}
-		// Reports predating the source field were all received by this instance's MTA
-		if source := model.TestSummarySource(r.Source); source.Valid() {
-			s.Source = utils.PtrTo(source)
-		} else {
-			s.Source = utils.PtrTo(model.TestSummarySourceReceived)
-		}
-		summaries = append(summaries, s)
+		summaries = append(summaries, r.summary())
 	}
 
 	return summaries, total, nil
+}
+
+// GetReportSummary returns the lightweight summary of the report of a test,
+// or ErrNotFound when no report was received for it.
+func (s *DBStorage) GetReportSummary(testID uuid.UUID) (*model.TestSummary, error) {
+	selectExpr, err := s.summarySelect()
+	if err != nil {
+		return nil, err
+	}
+
+	var rows []reportSummaryRow
+	err = s.db.Model(&Report{}).
+		Select(selectExpr).
+		Where("test_id = ?", testID).
+		Order("created_at DESC").
+		Limit(1).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to get report summary: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil, ErrNotFound
+	}
+
+	summary := rows[0].summary()
+	return &summary, nil
 }
 
 // Close closes the database connection

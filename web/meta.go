@@ -1,0 +1,185 @@
+// This file is part of the happyDeliver (R) project.
+// Copyright (c) 2025-2026 happyDomain
+// Authors: Pierre-Olivier Mercier, et al.
+//
+// This program is offered under a commercial and under the AGPL license.
+// For commercial licensing, contact us at <contact@happydomain.org>.
+//
+// For AGPL licensing:
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+package web
+
+import (
+	"errors"
+	"html"
+	"log"
+	"net/netip"
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"golang.org/x/net/idna"
+
+	"git.happydns.org/happyDeliver/internal/model"
+	"git.happydns.org/happyDeliver/internal/storage"
+	"git.happydns.org/happyDeliver/internal/utils"
+	"git.happydns.org/happyDeliver/pkg/domainname"
+)
+
+// pageMeta is what the <head> of a page served from the fallback shell says
+// about it. The prerendered pages carry their own, from their <svelte:head>.
+type pageMeta struct {
+	Title       string
+	Description string
+	// NoIndex keeps the page out of search engines, while still letting
+	// link previews show its title and description.
+	NoIndex bool
+}
+
+// metaFunc describes the page a request is for.
+type metaFunc func(c *gin.Context) pageMeta
+
+// The descriptions of the check forms, also used for their results. They
+// match the ones the forms are prerendered with.
+const (
+	blacklistDescription = "Test an IP address against multiple DNS-based blacklists (RBLs) to check its reputation."
+	bimiDescription      = "Validate the BIMI record a domain publishes, the logo it points at and the Verified Mark Certificate that vouches for it, without sending an email."
+	domainDescription    = "Check your domain's email DNS records (MX, SPF, DMARC, BIMI) without sending an email."
+)
+
+var defaultMeta = pageMeta{
+	Title:       "HappyDeliver - Test Your Email Deliverability",
+	Description: "Get detailed insights into your email configuration, authentication, spam score, and more. Open-source, self-hosted, and privacy-focused.",
+}
+
+// HTML renders the meta as the tags a search engine or a link preview reads,
+// the same ones the PageMeta component writes.
+func (m pageMeta) HTML() string {
+	title := html.EscapeString(m.Title)
+	description := html.EscapeString(m.Description)
+
+	s := "<title>" + title + "</title>" +
+		`<meta name="description" content="` + description + `">` +
+		`<meta property="og:title" content="` + title + `">` +
+		`<meta property="og:description" content="` + description + `">`
+	if m.NoIndex {
+		s += `<meta name="robots" content="noindex">`
+	}
+	return s
+}
+
+func fixedMeta(m pageMeta) metaFunc {
+	return func(*gin.Context) pageMeta { return m }
+}
+
+// noIndexMeta describes the pages that are not worth indexing, the ones that
+// are not one of the routes, and the pages that only redirect elsewhere.
+var noIndexMeta = fixedMeta(pageMeta{
+	Title:       defaultMeta.Title,
+	Description: defaultMeta.Description,
+	NoIndex:     true,
+})
+
+var historyMeta = fixedMeta(pageMeta{
+	Title:       "Test History - HappyDeliver",
+	Description: defaultMeta.Description,
+	NoIndex:     true,
+})
+
+// displayIP returns the IP address param holds, written the canonical way,
+// or "" if it is not an IP address.
+func displayIP(param string) string {
+	addr, err := netip.ParseAddr(param)
+	// A zone is any string, not part of the address.
+	if err != nil || addr.Zone() != "" {
+		return ""
+	}
+	return addr.String()
+}
+
+// displayDomain returns the domain name param holds, internationalised names
+// written in Unicode, or "" if it is not a domain name.
+func displayDomain(param string) string {
+	ascii := domainname.ASCII(param)
+	if !domainname.IsHostname(ascii) {
+		return ""
+	}
+
+	if unicode, err := idna.Lookup.ToUnicode(ascii); err == nil {
+		return unicode
+	}
+	return ascii
+}
+
+// checkMeta describes the result page of a check: the checked subject
+// prefixes the title, unless the route parameter is not a valid one.
+func checkMeta(param, title, description string, display func(string) string) metaFunc {
+	return func(c *gin.Context) pageMeta {
+		m := pageMeta{
+			Title:       title + " - HappyDeliver",
+			Description: description,
+			NoIndex:     true,
+		}
+		if subject := display(c.Param(param)); subject != "" {
+			m.Title = subject + " - " + m.Title
+		}
+		return m
+	}
+}
+
+// reportSummaries is all reportMeta needs from the storage, so tests can
+// fake it.
+type reportSummaries interface {
+	GetReportSummary(testID uuid.UUID) (*model.TestSummary, error)
+}
+
+// reportMeta describes a test: the report's domain and score when the
+// report is there, so a shared link is previewed with them.
+func reportMeta(store reportSummaries) metaFunc {
+	return func(c *gin.Context) pageMeta {
+		m := pageMeta{
+			Title:       "Test - HappyDeliver",
+			Description: defaultMeta.Description,
+			NoIndex:     true,
+		}
+
+		testID, err := utils.Base32ToUUID(c.Param("testid"))
+		if err != nil {
+			return m
+		}
+		short := utils.UUIDToBase32(testID)[:7]
+		m.Title = "Test " + short + " - HappyDeliver"
+
+		summary, err := store.GetReportSummary(testID)
+		if err != nil {
+			if !errors.Is(err, storage.ErrNotFound) {
+				log.Printf("Unable to read the summary of test %s: %s", testID, err)
+			}
+			return m
+		}
+
+		if summary.FromDomain != nil {
+			if domain := displayDomain(*summary.FromDomain); domain != "" {
+				m.Title = "Test of " + domain + " " + short + " - HappyDeliver"
+			}
+		}
+		m.Description = "Deliverability score: " + strconv.Itoa(summary.Score) + "/100"
+		if summary.Grade.Valid() {
+			m.Description += " (grade " + string(summary.Grade) + ")"
+		}
+		m.Description += "."
+		return m
+	}
+}

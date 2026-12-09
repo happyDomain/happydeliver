@@ -78,6 +78,10 @@ func (m *mockStorage) ListReportSummaries(offset, limit int) ([]model.TestSummar
 	return nil, 0, nil
 }
 
+func (*mockStorage) GetReportSummary(testID uuid.UUID) (*model.TestSummary, error) {
+	return nil, storage.ErrNotFound
+}
+
 func (m *mockStorage) Close() error { return nil }
 
 // errReader is an io.Reader that always fails, to exercise read-error paths.

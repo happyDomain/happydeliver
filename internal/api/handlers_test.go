@@ -106,6 +106,10 @@ func (f *fakeStorage) ListReportSummaries(offset, limit int) ([]model.TestSummar
 	return nil, 0, nil
 }
 
+func (*fakeStorage) GetReportSummary(testID uuid.UUID) (*model.TestSummary, error) {
+	return nil, storage.ErrNotFound
+}
+
 func (f *fakeStorage) Close() error { return nil }
 
 // fakeAnalyzer records the source it was called with and returns a minimal report.

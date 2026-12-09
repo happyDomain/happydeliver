@@ -25,11 +25,44 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"git.happydns.org/happyDeliver/internal/config"
+	"git.happydns.org/happyDeliver/internal/model"
+	"git.happydns.org/happyDeliver/internal/storage"
+	"git.happydns.org/happyDeliver/internal/utils"
+)
+
+type fakeSummaries map[uuid.UUID]*model.TestSummary
+
+func (f fakeSummaries) GetReportSummary(testID uuid.UUID) (*model.TestSummary, error) {
+	if summary, ok := f[testID]; ok {
+		return summary, nil
+	}
+	return nil, storage.ErrNotFound
+}
+
+var (
+	reportID      = uuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
+	shadyReportID = uuid.MustParse("6ba7b811-9dad-11d1-80b4-00c04fd430c8")
+	pendingID     = uuid.MustParse("6ba7b812-9dad-11d1-80b4-00c04fd430c8")
+
+	summaries = fakeSummaries{
+		reportID: {
+			Score:      85,
+			Grade:      "B",
+			FromDomain: utils.PtrTo("example.com"),
+		},
+		shadyReportID: {
+			Score:      12,
+			Grade:      "F",
+			FromDomain: utils.PtrTo("<b>example.com</b>"),
+		},
+	}
 )
 
 var titlePattern = regexp.MustCompile(`<title>([^<]*)</title>`)
@@ -39,7 +72,7 @@ func get(t *testing.T, target string) *httptest.ResponseRecorder {
 
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	DeclareRoutes(config.DefaultConfig(), router)
+	DeclareRoutes(config.DefaultConfig(), summaries, router)
 
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
@@ -90,12 +123,63 @@ func TestPrerenderedPages(t *testing.T) {
 	}
 }
 
-// TestFallbackPageTitle checks that a page the SPA renders in the browser is
-// still served with a title.
-func TestFallbackPageTitle(t *testing.T) {
-	body := get(t, "/history/").Body.String()
-	if m := titlePattern.FindAllStringSubmatch(body, -1); len(m) != 1 || m[0][1] != defaultMeta.Title {
-		t.Errorf("titles %q, want one %q", m, defaultMeta.Title)
+// TestFallbackPageMeta checks the title and description the pages the SPA
+// renders in the browser are served with, and that they stay out of search
+// engines.
+func TestFallbackPageMeta(t *testing.T) {
+	short := func(id uuid.UUID) string { return utils.UUIDToBase32(id)[:7] }
+
+	for _, tt := range []struct {
+		target, title, description string
+	}{
+		{"/blacklist/192.0.2.1", "192.0.2.1 - Blacklist Check - HappyDeliver", blacklistDescription},
+		{"/blacklist/2001:DB8::0001", "2001:db8::1 - Blacklist Check - HappyDeliver", blacklistDescription},
+		{"/blacklist/fe80::1%25%3Cb%3E", "Blacklist Check - HappyDeliver", blacklistDescription},
+		{"/blacklist/example.com", "Blacklist Check - HappyDeliver", blacklistDescription},
+		{"/bimi/example.com", "example.com - BIMI Checker - HappyDeliver", bimiDescription},
+		{"/bimi/xn--xample-9ua.com", "éxample.com - BIMI Checker - HappyDeliver", bimiDescription},
+		{"/bimi/%3Cscript%3Ealert(1)", "BIMI Checker - HappyDeliver", bimiDescription},
+		{"/domain/Example.COM.", "example.com - Domain Test - HappyDeliver", domainDescription},
+		{"/domain/a%20b", "Domain Test - HappyDeliver", domainDescription},
+		{"/domain/%22example.com", "Domain Test - HappyDeliver", domainDescription},
+		{"/test/" + utils.UUIDToBase32(reportID), "Test of example.com " + short(reportID) + " - HappyDeliver", "Deliverability score: 85/100 (grade B)."},
+		{"/test/" + utils.UUIDToBase32(shadyReportID), "Test " + short(shadyReportID) + " - HappyDeliver", "Deliverability score: 12/100 (grade F)."},
+		{"/test/" + utils.UUIDToBase32(pendingID), "Test " + short(pendingID) + " - HappyDeliver", defaultMeta.Description},
+		{"/test/not-a-test", "Test - HappyDeliver", defaultMeta.Description},
+		{"/history/", "Test History - HappyDeliver", defaultMeta.Description},
+		{"/unknown/page", defaultMeta.Title, defaultMeta.Description},
+	} {
+		// The pages that are not one of the routes are still served,
+		// the SPA showing its error page, but with a 404.
+		w := get(t, tt.target)
+		if w.Code != http.StatusOK && w.Code != http.StatusNotFound {
+			t.Fatalf("GET %s: status %d", tt.target, w.Code)
+		}
+
+		want := pageMeta{Title: tt.title, Description: tt.description, NoIndex: true}.HTML()
+		if body := w.Body.String(); !strings.Contains(body, want) {
+			t.Errorf("GET %s: want %s in\n%s", tt.target, want, titlePattern.FindString(body))
+		}
+	}
+}
+
+// TestPrerenderedPagesIndexed checks that the pages worth indexing do not
+// tell search engines otherwise.
+func TestPrerenderedPagesIndexed(t *testing.T) {
+	for _, urlPath := range []string{"/", "/blacklist/", "/bimi/", "/domain/"} {
+		if body := get(t, urlPath).Body.String(); strings.Contains(body, `name="robots"`) {
+			t.Errorf("GET %s: has a robots meta", urlPath)
+		}
+	}
+}
+
+func TestPageMetaHTMLEscapes(t *testing.T) {
+	got := pageMeta{Title: `a"<b>`, Description: `c&'d`}.HTML()
+	if strings.ContainsAny(strings.NewReplacer("<title>", "", "</title>", "", "<meta ", "", `">`, "", `="`, "").Replace(got), "<>") {
+		t.Errorf("unescaped markup in %s", got)
+	}
+	if !strings.Contains(got, "<title>a&#34;&lt;b&gt;</title>") {
+		t.Errorf("unexpected title in %s", got)
 	}
 }
 
@@ -114,7 +198,7 @@ func TestDevProxyAppFiles(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	DeclareRoutes(cfg, router)
+	DeclareRoutes(cfg, summaries, router)
 
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/_app/env.js", nil))
