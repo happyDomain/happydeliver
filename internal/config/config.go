@@ -26,6 +26,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/netip"
 	"net/url"
 	"os"
 	"path"
@@ -33,6 +34,7 @@ import (
 	"time"
 
 	"git.happydns.org/happyDeliver/pkg/bimi"
+	"git.happydns.org/happyDeliver/pkg/domainname"
 	"git.happydns.org/happyDeliver/pkg/urlprobe"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
@@ -66,6 +68,11 @@ type Config struct {
 	// TrustedProxies lists the reverse proxies allowed to set client IP
 	// headers. Empty, the default, trusts none.
 	TrustedProxies []string
+	// PublicURL is the scheme and host the web interface is reached on,
+	// such as https://happydeliver.example.com, without a trailing slash.
+	// Empty, the default, reads them from each request, and from the
+	// X-Forwarded-Proto and X-Forwarded-Host of a trusted proxy.
+	PublicURL string
 	// TrustedRelays lists the mail relays in front of the MTA whose Received
 	// header is believed about the sending IP. Never list a network that
 	// NATs arbitrary senders: they could then forge the IP counted.
@@ -264,7 +271,56 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("database DSN cannot be empty")
 	}
 
+	if c.PublicURL != "" {
+		public, err := normalizePublicURL(c.PublicURL)
+		if err != nil {
+			return fmt.Errorf("invalid public URL %q: %w", c.PublicURL, err)
+		}
+		c.PublicURL = public
+	}
+
 	return nil
+}
+
+// normalizePublicURL checks that raw is an http or https URL naming only a
+// host, and returns it as scheme://host, an internationalised name in its
+// A-labels. The interface is served at the root of its host, so a path other
+// than / is refused rather than ignored.
+func normalizePublicURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("scheme must be http or https")
+	}
+	if u.Host == "" || u.Hostname() == "" {
+		return "", fmt.Errorf("host is missing")
+	}
+	if u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("only a scheme and a host are expected, happyDeliver is served at the root of its host")
+	}
+	if strings.HasSuffix(u.Host, ":") {
+		return "", fmt.Errorf("port is empty")
+	}
+
+	var host string
+	if addr, err := netip.ParseAddr(u.Hostname()); err == nil && addr.Zone() == "" {
+		host = addr.String()
+		if addr.Is6() {
+			host = "[" + host + "]"
+		}
+	} else {
+		host = domainname.ASCII(u.Hostname())
+		if !domainname.IsHostname(host) {
+			return "", fmt.Errorf("%q is not a hostname", u.Hostname())
+		}
+	}
+	if port := u.Port(); port != "" {
+		host += ":" + port
+	}
+
+	return u.Scheme + "://" + host, nil
 }
 
 // parseLine treats a config line and place the read value in the variable

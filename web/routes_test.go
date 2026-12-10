@@ -230,19 +230,23 @@ func TestAbsoluteURL(t *testing.T) {
 	trusted := config.ParsePrefixes([]string{"192.0.2.0/24"})
 
 	for _, tt := range []struct {
-		peer  string
-		host  string
-		proto string
-		fwd   string
-		want  string
+		public string
+		peer   string
+		host   string
+		proto  string
+		fwd    string
+		want   string
 	}{
-		{"198.51.100.7:1234", "example.com", "", "", "http://example.com/x.png"},
-		{"192.0.2.10:1234", "example.com:8080", "https", "", "https://example.com:8080/x.png"},
-		{"192.0.2.10:1234", "internal:8081", "https, http", "example.org", "https://example.org/x.png"},
-		{"192.0.2.10:1234", "example.com", "gopher", "", "http://example.com/x.png"},
-		{"192.0.2.10:1234", "example.com", "", `"><script>`, "/x.png"},
+		{"", "198.51.100.7:1234", "example.com", "", "", "http://example.com/x.png"},
+		{"", "192.0.2.10:1234", "example.com:8080", "https", "", "https://example.com:8080/x.png"},
+		{"", "192.0.2.10:1234", "internal:8081", "https, http", "example.org", "https://example.org/x.png"},
+		{"", "192.0.2.10:1234", "example.com", "gopher", "", "http://example.com/x.png"},
+		{"", "192.0.2.10:1234", "example.com", "", `"><script>`, "/x.png"},
 		// Anyone else's forwarded headers are not believed.
-		{"198.51.100.7:1234", "example.com", "https", "evil.example", "http://example.com/x.png"},
+		{"", "198.51.100.7:1234", "example.com", "https", "evil.example", "http://example.com/x.png"},
+		// The public URL wins over the request, forwarded or not.
+		{"https://example.net", "198.51.100.7:1234", "example.com", "", "", "https://example.net/x.png"},
+		{"https://example.net", "192.0.2.10:1234", "internal:8081", "http", "example.org", "https://example.net/x.png"},
 	} {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
@@ -256,8 +260,9 @@ func TestAbsoluteURL(t *testing.T) {
 			c.Request.Header.Set("X-Forwarded-Host", tt.fwd)
 		}
 
-		if got := absoluteURL(c, "/x.png", trusted); got != tt.want {
-			t.Errorf("peer %s, host %q, proto %q, forwarded %q: %q, want %q", tt.peer, tt.host, tt.proto, tt.fwd, got, tt.want)
+		o := origin{public: tt.public, trusted: trusted}
+		if got := o.absoluteURL(c, "/x.png"); got != tt.want {
+			t.Errorf("public %q, peer %s, host %q, proto %q, forwarded %q: %q, want %q", tt.public, tt.peer, tt.host, tt.proto, tt.fwd, got, tt.want)
 		}
 	}
 }

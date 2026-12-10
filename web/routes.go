@@ -29,7 +29,6 @@ import (
 	"log"
 	"mime"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"os"
 	"path"
@@ -361,10 +360,10 @@ func page(cfg *config.Config, meta metaFunc) gin.HandlerFunc {
 	if cfg.DevProxy != "" || Assets == nil {
 		return serveOrReverse("/", cfg)
 	}
-	return servePage(meta, config.ParsePrefixes(cfg.TrustedProxies))
+	return servePage(meta, newOrigin(cfg))
 }
 
-func servePage(meta metaFunc, trusted []netip.Prefix) gin.HandlerFunc {
+func servePage(meta metaFunc, o origin) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		file := pageFile(c.Request.URL.Path)
 
@@ -384,10 +383,10 @@ func servePage(meta metaFunc, trusted []netip.Prefix) gin.HandlerFunc {
 			if m.Image == "" {
 				m.Image = defaultImage
 			}
-			m.Image = absoluteURL(c, m.Image, trusted)
+			m.Image = o.absoluteURL(c, m.Image)
 			head = m.HTML()
 		} else {
-			head = imageHTML(absoluteURL(c, defaultImage, trusted))
+			head = imageHTML(o.absoluteURL(c, defaultImage))
 		}
 
 		renderPage(c, tpl, head)
@@ -396,7 +395,7 @@ func servePage(meta metaFunc, trusted []netip.Prefix) gin.HandlerFunc {
 
 func serveOrReverse(forced_url string, cfg *config.Config) gin.HandlerFunc {
 	if cfg.DevProxy != "" {
-		trusted := config.ParsePrefixes(cfg.TrustedProxies)
+		o := newOrigin(cfg)
 
 		// Forward to the Svelte dev proxy
 		return func(c *gin.Context) {
@@ -435,7 +434,7 @@ func serveOrReverse(forced_url string, cfg *config.Config) gin.HandlerFunc {
 						v, _ := io.ReadAll(resp.Body)
 
 						// As for the prerendered pages, see above.
-						renderPage(c, buildIndexTemplate(v), imageHTML(absoluteURL(c, defaultImage, trusted)))
+						renderPage(c, buildIndexTemplate(v), imageHTML(o.absoluteURL(c, defaultImage)))
 					}
 				}
 			}
@@ -445,7 +444,7 @@ func serveOrReverse(forced_url string, cfg *config.Config) gin.HandlerFunc {
 			c.String(http.StatusNotFound, "404 Page not found - interface not embedded in binary, please compile with -tags web")
 		}
 	} else if forced_url == "/" {
-		return servePage(noIndexMeta, config.ParsePrefixes(cfg.TrustedProxies))
+		return servePage(noIndexMeta, newOrigin(cfg))
 	} else if forced_url != "" {
 		// Serve forced_url
 		return func(c *gin.Context) {

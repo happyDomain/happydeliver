@@ -33,6 +33,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/net/idna"
 
+	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/storage"
 	"git.happydns.org/happyDeliver/internal/utils"
@@ -106,18 +107,41 @@ func imageHTML(url string) string {
 		`<meta name="twitter:image" content="` + url + `">`
 }
 
-// absoluteURL makes path absolute, on the scheme and host the request came
-// through. X-Forwarded-Proto and X-Forwarded-Host are believed only from one
-// of the trusted proxies, as the client IP headers are. A host that does not
+// origin is where the pages are reached from, to make absolute the URLs a
+// link preview needs.
+type origin struct {
+	// public is the -public-url, scheme://host. Empty, each request tells
+	// its own.
+	public string
+	// trusted are the proxies whose X-Forwarded-Proto and X-Forwarded-Host
+	// are believed, when public is empty.
+	trusted []netip.Prefix
+}
+
+func newOrigin(cfg *config.Config) origin {
+	return origin{
+		public:  strings.TrimSuffix(cfg.PublicURL, "/"),
+		trusted: config.ParsePrefixes(cfg.TrustedProxies),
+	}
+}
+
+// absoluteURL makes path absolute, on the public URL when one is set.
+// Otherwise it uses the scheme and host the request came through:
+// X-Forwarded-Proto and X-Forwarded-Host are believed only from one of the
+// trusted proxies, as the client IP headers are, and a host that does not
 // look like one leaves path as it is.
-func absoluteURL(c *gin.Context, path string, trusted []netip.Prefix) string {
+func (o origin) absoluteURL(c *gin.Context, path string) string {
+	if o.public != "" {
+		return o.public + path
+	}
+
 	scheme := "http"
 	if c.Request.TLS != nil {
 		scheme = "https"
 	}
 	host := c.Request.Host
 
-	if fromTrustedProxy(c, trusted) {
+	if fromTrustedProxy(c, o.trusted) {
 		if proto, _, _ := strings.Cut(c.GetHeader("X-Forwarded-Proto"), ","); strings.TrimSpace(proto) == "https" || strings.TrimSpace(proto) == "http" {
 			scheme = strings.TrimSpace(proto)
 		}

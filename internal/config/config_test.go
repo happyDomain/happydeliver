@@ -131,6 +131,9 @@ func TestValidate(t *testing.T) {
 		{"invalid domain", func(c *Config) { c.Email.Domain = "not a valid domain" }, true},
 		{"unsupported db type", func(c *Config) { c.Database.Type = "mysql" }, true},
 		{"empty dsn", func(c *Config) { c.Database.DSN = "" }, true},
+		{"public url", func(c *Config) { c.PublicURL = "https://happydeliver.example.com" }, false},
+		{"public url without scheme", func(c *Config) { c.PublicURL = "happydeliver.example.com" }, true},
+		{"public url with a path", func(c *Config) { c.PublicURL = "https://example.com/happydeliver" }, true},
 	}
 
 	for _, tc := range tests {
@@ -142,6 +145,41 @@ func TestValidate(t *testing.T) {
 				t.Errorf("Validate() error = %v, wantErr %v", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestNormalizePublicURL(t *testing.T) {
+	for _, tt := range []struct {
+		raw  string
+		want string
+	}{
+		{"https://happydeliver.example.com", "https://happydeliver.example.com"},
+		{"https://HappyDeliver.Example.com/", "https://happydeliver.example.com"},
+		{"http://192.0.2.1:8080", "http://192.0.2.1:8080"},
+		{"http://[2001:db8::1]:8080/", "http://[2001:db8::1]:8080"},
+		{"https://b%C3%BCcher.example", "https://xn--bcher-kva.example"},
+		{"https://Bücher.example:8443", "https://xn--bcher-kva.example:8443"},
+		{"https://example.com.", "https://example.com"},
+		{"https://localhost:8080", "https://localhost:8080"},
+		{"ftp://example.com", ""},
+		{"https://example.com:", ""},
+		{"https://exa_mple.com", ""},
+		{"http://[fe80::1%25eth0]", ""},
+		{"https://", ""},
+		{"https://:443", ""},
+		{"https://user@example.com", ""},
+		{"https://example.com/sub/", ""},
+		{"https://example.com/?a=b", ""},
+		{"https://example.com/#top", ""},
+	} {
+		got, err := normalizePublicURL(tt.raw)
+		if tt.want == "" {
+			if err == nil {
+				t.Errorf("normalizePublicURL(%q) = %q, want an error", tt.raw, got)
+			}
+		} else if err != nil || got != tt.want {
+			t.Errorf("normalizePublicURL(%q) = %q, %v, want %q", tt.raw, got, err, tt.want)
+		}
 	}
 }
 
