@@ -44,6 +44,11 @@ const DefaultBIMIAssetsTimeout = 45 * time.Second
 // bimiNoRecord is the error of a location that holds nothing at all.
 const bimiNoRecord = "No BIMI record found"
 
+// bimiBrokenPenalty is what a published BIMI record that is broken costs the
+// DNS section: enough to take it below an A, so that a sender who published a
+// record on purpose looks at why no mailbox will ever act on it.
+const bimiBrokenPenalty = 10
+
 func (d *DNSAnalyzer) bimiAssetsTimeout() time.Duration {
 	if d.BIMIAssetsTimeout > 0 {
 		return d.BIMIAssetsTimeout
@@ -272,18 +277,26 @@ func bimiCheckMessages(check model.BIMICheck, severity model.BIMICheckMessageSev
 }
 
 // bimiIssues is what the BIMI record of the From domain calls for, read off
-// the checks run on it. BIMI is optional, so all of it costs nothing here: a
-// published record says what keeps it from being displayed, and a domain
-// without one is offered it once its DMARC policy is enforced, which BIMI
-// requires.
+// the checks run on it. BIMI is optional, so not publishing a record, or
+// declining one, costs nothing here, and neither does the lack of a mark
+// certificate, which most senders cannot get: a domain without a record is
+// offered one once its DMARC policy is enforced, which BIMI requires. A record
+// published broken is another matter: the sender meant it to work, and it
+// costs the section bimiBrokenPenalty.
 func bimiIssues(record *model.BIMIRecord, dmarc *model.DMARCRecord, domain string) []model.Issue {
 	if record == nil {
 		return nil
 	}
 	c := checkScore{score: 100}
 	if record.Record != nil {
+		broken := bimiRecordBroken(record)
 		for _, issue := range bimiRecordIssues(record, domain) {
-			c.note(issue)
+			if broken && (issue.Type == model.IssueTypeBimiInvalid || issue.Type == model.IssueTypeBimiUnverified) {
+				c.deduct(bimiBrokenPenalty, issue)
+				broken = false
+			} else {
+				c.note(issue)
+			}
 		}
 	} else if dmarcEnforced(dmarc) {
 		c.note(bimiMissingIssue(record, domain))
@@ -307,13 +320,43 @@ func bimiMissingIssue(record *model.BIMIRecord, domain string) model.Issue {
 		fmt.Sprintf(`Publish a BIMI record at %s pointing to your logo in SVG Tiny PS format, with a mark certificate to earn all the points. If you do not want a logo, publish "v=BIMI1; l=; a=" instead to decline explicitly: it also keeps mail clients from falling back to a parent domain's record, and earns half of the points.`, bimiLocation(record, domain)))
 }
 
+// bimiRecordBroken tells whether a published BIMI record is broken: it does
+// not parse, or one of the checks of its logo fails. The DMARC precondition is
+// not the record's fault, and is told with the DMARC record; a certificate,
+// published or not, is graded with the authentication results.
+func bimiRecordBroken(record *model.BIMIRecord) bool {
+	if record == nil || record.Record == nil {
+		return false
+	}
+	if record.RecordValid != nil && !*record.RecordValid {
+		return true
+	}
+	if record.Checks != nil {
+		for _, check := range *record.Checks {
+			if check.Status == model.BIMICheckStatusFail && check.Name != "dmarc_enforcement" && check.Name != "vmc" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// bimiBrokenSeverity is how grave an issue about the record is: one that
+// keeps a published record from working calls for a change.
+func bimiBrokenSeverity(record *model.BIMIRecord) model.IssueSeverity {
+	if bimiRecordBroken(record) {
+		return model.IssueSeverityMedium
+	}
+	return model.IssueSeverityLow
+}
+
 // bimiVmcMissingIssue says no certificate backs the logo, in the given words
 // if there are any.
 func bimiVmcMissingIssue(location, message string) model.Issue {
 	if message == "" {
 		message = "No mark certificate vouches for the logo, and most mailbox providers only display one that has it."
 	}
-	return newIssue(model.IssueTypeBimiVmcMissing, model.IssueSeverityLow, location, message,
+	return newIssue(model.IssueTypeBimiVmcMissing, model.IssueSeverityInfo, location, message,
 		"Obtain a Verified or Common Mark Certificate for the logo and publish its URL in a=.")
 }
 
@@ -343,7 +386,7 @@ func bimiRecordIssues(record *model.BIMIRecord, domain string) (issues []model.I
 		if record.Error != nil {
 			message = *record.Error
 		}
-		return append(issues, newIssue(model.IssueTypeBimiInvalid, model.IssueSeverityLow, location, message,
+		return append(issues, newIssue(model.IssueTypeBimiInvalid, bimiBrokenSeverity(record), location, message,
 			`Fix the syntax of the record: "v=BIMI1; l=<logo URL>; a=<certificate URL>".`))
 	}
 
@@ -374,7 +417,7 @@ func bimiRecordIssues(record *model.BIMIRecord, domain string) (issues []model.I
 			advice = strings.Join(fixes, "; ") + "."
 			advice = strings.ToUpper(advice[:1]) + advice[1:]
 		}
-		issues = append(issues, newIssue(model.IssueTypeBimiUnverified, model.IssueSeverityLow, location, message, advice))
+		issues = append(issues, newIssue(model.IssueTypeBimiUnverified, bimiBrokenSeverity(record), location, message, advice))
 	}
 
 	for _, check := range checks {

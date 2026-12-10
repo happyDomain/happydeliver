@@ -392,8 +392,14 @@ func TestBIMIRecordIssues(t *testing.T) {
 	if *issues[1].Advice != "Convert the logo to the SVG Tiny Portable/Secure profile." {
 		t.Errorf("advice = %q", *issues[1].Advice)
 	}
-	if penalties(issues) != 0 {
-		t.Errorf("BIMI issues cost %d DNS points, want none", penalties(issues))
+	if *issues[1].Penalty != bimiBrokenPenalty || penalties(issues) != bimiBrokenPenalty {
+		t.Errorf("penalties = %d (unverified %d), want %d on the broken record alone", penalties(issues), *issues[1].Penalty, bimiBrokenPenalty)
+	}
+	if issues[1].Severity != model.IssueSeverityMedium {
+		t.Errorf("severity of a broken record = %s, want medium", issues[1].Severity)
+	}
+	if issues[2].Severity != model.IssueSeverityInfo {
+		t.Errorf("severity of a missing certificate = %s, want info", issues[2].Severity)
 	}
 
 	// No record: offered once DMARC is enforced, and only then
@@ -415,6 +421,41 @@ func TestBIMIRecordIssuesOfAnUnparsableRecord(t *testing.T) {
 	}
 	if got := issueTypes(bimiIssues(record, nil, "example.com")); len(got) != 1 || got[0] != model.IssueTypeBimiInvalid {
 		t.Errorf("types = %v, want bimi_invalid alone", got)
+	}
+}
+
+// A record whose only failure is its certificate, or the DMARC precondition,
+// is not broken: it costs the DNS section nothing.
+func TestBIMIRecordIssuesOfAFailedCertificate(t *testing.T) {
+	record := &model.BIMIRecord{
+		Selector: "default", Domain: "example.com",
+		Record: utils.PtrTo("v=BIMI1; l=https://example.com/logo.svg; a=https://example.com/vmc.pem"), RecordValid: utils.PtrTo(true),
+		VmcUrl: utils.PtrTo("https://example.com/vmc.pem"), Vmc: &model.VMCInfo{Valid: false},
+		Checks: &[]model.BIMICheck{
+			{Name: "dmarc_enforcement", Description: "DMARC enforcement", Status: model.BIMICheckStatusFail},
+			{Name: "vmc", Description: "Verified Mark Certificate", Status: model.BIMICheckStatusFail},
+		},
+	}
+	issues := bimiIssues(record, nil, "example.com")
+	if penalties(issues) != 0 {
+		t.Errorf("issues = %v cost %d DNS points, want none", issueTypes(issues), penalties(issues))
+	}
+	for _, issue := range issues {
+		if issue.Severity == model.IssueSeverityMedium {
+			t.Errorf("%s is %s, want no more than low", issue.Type, issue.Severity)
+		}
+	}
+}
+
+// A record that does not parse is broken, and charged as such.
+func TestBIMIUnparsableRecordIsCharged(t *testing.T) {
+	record := &model.BIMIRecord{
+		Selector: "default", Domain: "example.com",
+		Record: utils.PtrTo("v=BIMI1; l"), RecordValid: utils.PtrTo(false),
+	}
+	issues := bimiIssues(record, nil, "example.com")
+	if penalties(issues) != bimiBrokenPenalty || issues[0].Severity != model.IssueSeverityMedium {
+		t.Errorf("issues = %+v, want bimi_invalid, medium, charged %d", issues, bimiBrokenPenalty)
 	}
 }
 

@@ -356,6 +356,9 @@ func (d *DNSAnalyzer) CalculateDomainOnlyScore(results *model.DNSResults) (int, 
 	// Penalty for what the sender domains are, whatever their records say
 	score += calculateDomainInfoPenalty(results)
 
+	// Penalty for a BIMI record published broken
+	score -= issuesPenalty(results.Issues.Bimi)
+
 	// BIMI Record: only bonus
 	if results.BimiRecord != nil && results.BimiRecord.Valid {
 		if score >= 100 {
@@ -435,6 +438,9 @@ func (d *DNSAnalyzer) CalculateDNSScore(results *model.DNSResults, senderIP stri
 
 	// Penalty for what the sender domains are, whatever their records say
 	score += calculateDomainInfoPenalty(results)
+
+	// Penalty for a BIMI record published broken
+	score -= issuesPenalty(results.Issues.Bimi)
 
 	// BIMI Record
 	// BIMI is optional but indicates advanced email branding. So does an
@@ -539,4 +545,17 @@ func addLookupFailure(results *model.DNSResults, failure string) {
 		results.Errors = &[]string{}
 	}
 	*results.Errors = append(*results.Errors, failure)
+}
+
+// issuesPenalty is what the issues of an optional list cost together.
+func issuesPenalty(issues *[]model.Issue) (sum int) {
+	if issues == nil {
+		return 0
+	}
+	for _, issue := range *issues {
+		if issue.Penalty != nil {
+			sum += *issue.Penalty
+		}
+	}
+	return
 }
