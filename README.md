@@ -166,7 +166,10 @@ The server will start on `http://localhost:8080` by default.
 happyDeliver ignores `X-Forwarded-For` unless you declare which proxies may set
 it, with `-trusted-proxy` (`HAPPYDELIVER_TRUSTED_PROXY`). Without it, every
 client behind your proxy shares the proxy address, and so a single rate
-limit and a single analysis allowance.
+limit and a single analysis allowance. The same goes for `X-Forwarded-Proto`
+and `X-Forwarded-Host`, which give the absolute URL of the link preview images:
+have your proxy send them (nginx needs `proxy_set_header`), or shared links
+will point their image at `http://` or at the proxy upstream host.
 
 Give the exact address of the proxy (`127.0.0.1` for one on the same host, the
 proxy container address on a compose network), not the network it sits on:

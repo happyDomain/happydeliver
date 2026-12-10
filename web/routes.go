@@ -29,6 +29,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path"
@@ -360,10 +361,10 @@ func page(cfg *config.Config, meta metaFunc) gin.HandlerFunc {
 	if cfg.DevProxy != "" || Assets == nil {
 		return serveOrReverse("/", cfg)
 	}
-	return servePage(meta)
+	return servePage(meta, config.ParsePrefixes(cfg.TrustedProxies))
 }
 
-func servePage(meta metaFunc) gin.HandlerFunc {
+func servePage(meta metaFunc, trusted []netip.Prefix) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		file := pageFile(c.Request.URL.Path)
 
@@ -374,9 +375,19 @@ func servePage(meta metaFunc) gin.HandlerFunc {
 			return
 		}
 
-		head := ""
+		// The prerendered pages carry their own title and description,
+		// not the absolute URL of their image, which only the request
+		// tells.
+		var head string
 		if file == fallbackPage {
-			head = meta(c).HTML()
+			m := meta(c)
+			if m.Image == "" {
+				m.Image = defaultImage
+			}
+			m.Image = absoluteURL(c, m.Image, trusted)
+			head = m.HTML()
+		} else {
+			head = imageHTML(absoluteURL(c, defaultImage, trusted))
 		}
 
 		renderPage(c, tpl, head)
@@ -385,6 +396,8 @@ func servePage(meta metaFunc) gin.HandlerFunc {
 
 func serveOrReverse(forced_url string, cfg *config.Config) gin.HandlerFunc {
 	if cfg.DevProxy != "" {
+		trusted := config.ParsePrefixes(cfg.TrustedProxies)
+
 		// Forward to the Svelte dev proxy
 		return func(c *gin.Context) {
 			if u, err := url.Parse(cfg.DevProxy); err != nil {
@@ -421,8 +434,8 @@ func serveOrReverse(forced_url string, cfg *config.Config) gin.HandlerFunc {
 
 						v, _ := io.ReadAll(resp.Body)
 
-						// The dev server renders each page's own <svelte:head>.
-						renderPage(c, buildIndexTemplate(v), "")
+						// As for the prerendered pages, see above.
+						renderPage(c, buildIndexTemplate(v), imageHTML(absoluteURL(c, defaultImage, trusted)))
 					}
 				}
 			}
@@ -432,7 +445,7 @@ func serveOrReverse(forced_url string, cfg *config.Config) gin.HandlerFunc {
 			c.String(http.StatusNotFound, "404 Page not found - interface not embedded in binary, please compile with -tags web")
 		}
 	} else if forced_url == "/" {
-		return servePage(noIndexMeta)
+		return servePage(noIndexMeta, config.ParsePrefixes(cfg.TrustedProxies))
 	} else if forced_url != "" {
 		// Serve forced_url
 		return func(c *gin.Context) {

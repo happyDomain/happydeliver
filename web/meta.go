@@ -27,6 +27,7 @@ import (
 	"log"
 	"net/netip"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -46,7 +47,19 @@ type pageMeta struct {
 	// NoIndex keeps the page out of search engines, while still letting
 	// link previews show its title and description.
 	NoIndex bool
+	// Image is the path of the image a link preview shows, defaultImage
+	// when empty. It is served as an absolute URL, which most previews
+	// require.
+	Image string
 }
+
+// defaultImage is the image every page is previewed with, unless its meta
+// says otherwise. It is imageWidth by imageHeight.
+const (
+	defaultImage = "/img/og.webp"
+	imageWidth   = "1200"
+	imageHeight  = "630"
+)
 
 // metaFunc describes the page a request is for.
 type metaFunc func(c *gin.Context) pageMeta
@@ -77,7 +90,61 @@ func (m pageMeta) HTML() string {
 	if m.NoIndex {
 		s += `<meta name="robots" content="noindex">`
 	}
+	if m.Image != "" {
+		s += imageHTML(m.Image)
+	}
 	return s
+}
+
+// imageHTML renders the tags that give a link preview its image, url being
+// absolute.
+func imageHTML(url string) string {
+	url = html.EscapeString(url)
+	return `<meta property="og:image" content="` + url + `">` +
+		`<meta property="og:image:width" content="` + imageWidth + `">` +
+		`<meta property="og:image:height" content="` + imageHeight + `">` +
+		`<meta name="twitter:image" content="` + url + `">`
+}
+
+// absoluteURL makes path absolute, on the scheme and host the request came
+// through. X-Forwarded-Proto and X-Forwarded-Host are believed only from one
+// of the trusted proxies, as the client IP headers are. A host that does not
+// look like one leaves path as it is.
+func absoluteURL(c *gin.Context, path string, trusted []netip.Prefix) string {
+	scheme := "http"
+	if c.Request.TLS != nil {
+		scheme = "https"
+	}
+	host := c.Request.Host
+
+	if fromTrustedProxy(c, trusted) {
+		if proto, _, _ := strings.Cut(c.GetHeader("X-Forwarded-Proto"), ","); strings.TrimSpace(proto) == "https" || strings.TrimSpace(proto) == "http" {
+			scheme = strings.TrimSpace(proto)
+		}
+		if fwd, _, _ := strings.Cut(c.GetHeader("X-Forwarded-Host"), ","); strings.TrimSpace(fwd) != "" {
+			host = strings.TrimSpace(fwd)
+		}
+	}
+
+	if host == "" || strings.Trim(host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]") != "" {
+		return path
+	}
+
+	return scheme + "://" + host + path
+}
+
+func fromTrustedProxy(c *gin.Context, trusted []netip.Prefix) bool {
+	peer, err := netip.ParseAddr(c.RemoteIP())
+	if err != nil {
+		return false
+	}
+	peer = peer.Unmap()
+	for _, prefix := range trusted {
+		if prefix.Contains(peer) {
+			return true
+		}
+	}
+	return false
 }
 
 func fixedMeta(m pageMeta) metaFunc {

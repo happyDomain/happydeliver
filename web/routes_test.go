@@ -156,7 +156,8 @@ func TestFallbackPageMeta(t *testing.T) {
 			t.Fatalf("GET %s: status %d", tt.target, w.Code)
 		}
 
-		want := pageMeta{Title: tt.title, Description: tt.description, NoIndex: true}.HTML()
+		image := "http://example.com" + defaultImage
+		want := pageMeta{Title: tt.title, Description: tt.description, NoIndex: true, Image: image}.HTML()
 		if body := w.Body.String(); !strings.Contains(body, want) {
 			t.Errorf("GET %s: want %s in\n%s", tt.target, want, titlePattern.FindString(body))
 		}
@@ -204,5 +205,59 @@ func TestDevProxyAppFiles(t *testing.T) {
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/_app/env.js", nil))
 	if w.Code != http.StatusOK || w.Body.String() != "export const env={}" {
 		t.Errorf("GET /_app/env.js: status %d, body %q", w.Code, w.Body.String())
+	}
+}
+
+var imagePattern = regexp.MustCompile(`<meta property="og:image" content="([^"]*)"`)
+
+// TestPreviewImage checks that every page names one image for its preview,
+// absolute.
+func TestPreviewImage(t *testing.T) {
+	for _, target := range []string{"/", "/blacklist/", "/bimi/192.0.2.1", "/test/not-a-test", "/test/" + utils.UUIDToBase32(reportID)} {
+		m := imagePattern.FindAllStringSubmatch(get(t, target).Body.String(), -1)
+		if len(m) != 1 {
+			t.Errorf("GET %s: %d og:image, want 1", target, len(m))
+			continue
+		}
+
+		if want := "http://example.com" + defaultImage; m[0][1] != want {
+			t.Errorf("GET %s: og:image %q, want %q", target, m[0][1], want)
+		}
+	}
+}
+
+func TestAbsoluteURL(t *testing.T) {
+	trusted := config.ParsePrefixes([]string{"192.0.2.0/24"})
+
+	for _, tt := range []struct {
+		peer  string
+		host  string
+		proto string
+		fwd   string
+		want  string
+	}{
+		{"198.51.100.7:1234", "example.com", "", "", "http://example.com/x.png"},
+		{"192.0.2.10:1234", "example.com:8080", "https", "", "https://example.com:8080/x.png"},
+		{"192.0.2.10:1234", "internal:8081", "https, http", "example.org", "https://example.org/x.png"},
+		{"192.0.2.10:1234", "example.com", "gopher", "", "http://example.com/x.png"},
+		{"192.0.2.10:1234", "example.com", "", `"><script>`, "/x.png"},
+		// Anyone else's forwarded headers are not believed.
+		{"198.51.100.7:1234", "example.com", "https", "evil.example", "http://example.com/x.png"},
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		c.Request.RemoteAddr = tt.peer
+		c.Request.Host = tt.host
+		if tt.proto != "" {
+			c.Request.Header.Set("X-Forwarded-Proto", tt.proto)
+		}
+		if tt.fwd != "" {
+			c.Request.Header.Set("X-Forwarded-Host", tt.fwd)
+		}
+
+		if got := absoluteURL(c, "/x.png", trusted); got != tt.want {
+			t.Errorf("peer %s, host %q, proto %q, forwarded %q: %q, want %q", tt.peer, tt.host, tt.proto, tt.fwd, got, tt.want)
+		}
 	}
 }
