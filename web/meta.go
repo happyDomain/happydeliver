@@ -55,7 +55,8 @@ type pageMeta struct {
 }
 
 // defaultImage is the image every page is previewed with, unless its meta
-// says otherwise. It is imageWidth by imageHeight.
+// says otherwise. Both it and the images of the reports are imageWidth by
+// imageHeight.
 const (
 	defaultImage = "/img/og.webp"
 	imageWidth   = "1200"
@@ -230,15 +231,16 @@ func checkMeta(param, title, description string, display func(string) string) me
 	}
 }
 
-// reportSummaries is all reportMeta needs from the storage, so tests can
-// fake it.
-type reportSummaries interface {
+// reportStore is all the pages of a report need from the storage, so tests
+// can fake it.
+type reportStore interface {
 	GetReportSummary(testID uuid.UUID) (*model.TestSummary, error)
+	GetReportJSON(testID uuid.UUID) ([]byte, error)
 }
 
 // reportMeta describes a test: the report's domain and score when the
 // report is there, so a shared link is previewed with them.
-func reportMeta(store reportSummaries) metaFunc {
+func reportMeta(store reportStore) metaFunc {
 	return func(c *gin.Context) pageMeta {
 		m := pageMeta{
 			Title:       "Test - HappyDeliver",
@@ -266,6 +268,10 @@ func reportMeta(store reportSummaries) metaFunc {
 				m.Title = "Test of " + domain + " " + short + " - HappyDeliver"
 			}
 		}
+		if reportImages() != nil {
+			m.Image = reportImagePath(testID)
+		}
+
 		m.Description = "Deliverability score: " + strconv.Itoa(summary.Score) + "/100"
 		if summary.Grade.Valid() {
 			m.Description += " (grade " + string(summary.Grade) + ")"

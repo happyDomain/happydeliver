@@ -22,6 +22,9 @@
 package web
 
 import (
+	"bytes"
+	"encoding/json"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -44,6 +47,20 @@ func (f fakeSummaries) GetReportSummary(testID uuid.UUID) (*model.TestSummary, e
 		return summary, nil
 	}
 	return nil, storage.ErrNotFound
+}
+
+// GetReportJSON makes up the report of a summary: its grade and domain are
+// all the image of a report needs.
+func (f fakeSummaries) GetReportJSON(testID uuid.UUID) ([]byte, error) {
+	summary, ok := f[testID]
+	if !ok {
+		return nil, storage.ErrNotFound
+	}
+	return json.Marshal(model.Report{
+		Score:      summary.Score,
+		Grade:      model.ReportGrade(summary.Grade),
+		DnsResults: &model.DNSResults{FromDomain: *summary.FromDomain},
+	})
 }
 
 var (
@@ -156,7 +173,15 @@ func TestFallbackPageMeta(t *testing.T) {
 			t.Fatalf("GET %s: status %d", tt.target, w.Code)
 		}
 
+		// A report has its own image, drawn without the domain when it is
+		// not a valid one.
 		image := "http://example.com" + defaultImage
+		for _, id := range []uuid.UUID{reportID, shadyReportID} {
+			if tt.target == "/test/"+utils.UUIDToBase32(id) && reportImages() != nil {
+				image = "http://example.com" + reportImagePath(id)
+			}
+		}
+
 		want := pageMeta{Title: tt.title, Description: tt.description, NoIndex: true, Image: image}.HTML()
 		if body := w.Body.String(); !strings.Contains(body, want) {
 			t.Errorf("GET %s: want %s in\n%s", tt.target, want, titlePattern.FindString(body))
@@ -211,17 +236,80 @@ func TestDevProxyAppFiles(t *testing.T) {
 var imagePattern = regexp.MustCompile(`<meta property="og:image" content="([^"]*)"`)
 
 // TestPreviewImage checks that every page names one image for its preview,
-// absolute.
+// absolute, and that the image of a report is its own.
 func TestPreviewImage(t *testing.T) {
-	for _, target := range []string{"/", "/blacklist/", "/bimi/192.0.2.1", "/test/not-a-test", "/test/" + utils.UUIDToBase32(reportID)} {
+	report := "/test/" + utils.UUIDToBase32(reportID)
+	for _, target := range []string{"/", "/blacklist/", "/bimi/192.0.2.1", "/test/not-a-test", report} {
 		m := imagePattern.FindAllStringSubmatch(get(t, target).Body.String(), -1)
 		if len(m) != 1 {
 			t.Errorf("GET %s: %d og:image, want 1", target, len(m))
 			continue
 		}
 
-		if want := "http://example.com" + defaultImage; m[0][1] != want {
+		want := "http://example.com" + defaultImage
+		if target == report && reportImages() != nil {
+			want = "http://example.com" + reportImagePath(reportID)
+		}
+		if m[0][1] != want {
 			t.Errorf("GET %s: og:image %q, want %q", target, m[0][1], want)
+		}
+	}
+}
+
+func TestReportImage(t *testing.T) {
+	if reportImages() == nil {
+		t.Skip("the web app's build is not embedded")
+	}
+
+	w := get(t, reportImagePath(reportID))
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("status %d, type %q", w.Code, w.Header().Get("Content-Type"))
+	}
+	img, err := png.Decode(bytes.NewReader(w.Body.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size := img.Bounds().Size(); size.X != 1200 || size.Y != 630 {
+		t.Errorf("image is %v", size)
+	}
+
+	etag := w.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("no ETag")
+	}
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	DeclareRoutes(config.DefaultConfig(), summaries, router)
+	req := httptest.NewRequest(http.MethodGet, reportImagePath(reportID), nil)
+	req.Header.Set("If-None-Match", etag)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusNotModified {
+		t.Errorf("If-None-Match: status %d, want 304", w.Code)
+	}
+
+	for _, target := range []string{reportImagePath(pendingID), "/test/not-a-test/og.png"} {
+		if w := get(t, target); w.Code != http.StatusNotFound {
+			t.Errorf("GET %s: status %d, want 404", target, w.Code)
+		}
+	}
+}
+
+func TestETagMatches(t *testing.T) {
+	const etag = `"abc"`
+	for header, want := range map[string]bool{
+		"":              false,
+		`"abc"`:         true,
+		`W/"abc"`:       true,
+		`"old", "abc"`:  true,
+		`"old",W/"abc"`: true,
+		"*":             true,
+		`"old"`:         false,
+		`"abcd"`:        false,
+	} {
+		if got := etagMatches(header, etag); got != want {
+			t.Errorf("etagMatches(%q) = %v, want %v", header, got, want)
 		}
 	}
 }
@@ -264,5 +352,31 @@ func TestAbsoluteURL(t *testing.T) {
 		if got := o.absoluteURL(c, "/x.png"); got != tt.want {
 			t.Errorf("public %q, peer %s, host %q, proto %q, forwarded %q: %q, want %q", tt.public, tt.peer, tt.host, tt.proto, tt.fwd, got, tt.want)
 		}
+	}
+}
+
+// TestDecodeReport checks that reports stored by older releases are still
+// read, as the result page reads them.
+func TestDecodeReport(t *testing.T) {
+	// A field in a shape the model no longer has does not lose the rest.
+	r, err := decodeReport([]byte(`{"grade": "B", "dns_results": {"from_domain": "example.com", "bimi_record": {"checks": [{"messages": ["old"]}]}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Grade != "B" || r.DnsResults == nil || r.DnsResults.FromDomain != "example.com" {
+		t.Errorf("got %+v", r)
+	}
+
+	// The header issues were once a plain list.
+	r, err = decodeReport([]byte(`{"grade": "F", "header_analysis": {"issues": [{"header": "From", "message": "Required header 'From' is missing", "severity": "critical", "advice": "Add the From header"}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.HeaderAnalysis.Issues == nil || r.HeaderAnalysis.Issues.Headers == nil || len(*r.HeaderAnalysis.Issues.Headers) != 1 {
+		t.Fatalf("legacy header issues lost: %+v", r.HeaderAnalysis.Issues)
+	}
+
+	if _, err := decodeReport([]byte(`not json`)); err == nil {
+		t.Error("no error on a report that is not JSON")
 	}
 }

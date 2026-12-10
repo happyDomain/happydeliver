@@ -281,7 +281,7 @@ func applyAssetCacheControl(c *gin.Context) {
 	}
 }
 
-func DeclareRoutes(cfg *config.Config, store reportSummaries, router *gin.Engine) {
+func DeclareRoutes(cfg *config.Config, store reportStore, router *gin.Engine) {
 	appConfig := map[string]interface{}{}
 
 	if cfg.ReportRetention > 0 {
@@ -341,6 +341,7 @@ func DeclareRoutes(cfg *config.Config, store reportSummaries, router *gin.Engine
 	router.GET("/domain/:domain", page(cfg, checkMeta("domain", "Domain Test", domainDescription, displayDomain)))
 	router.GET("/test/", page(cfg, noIndexMeta))
 	router.GET("/test/:testid", page(cfg, reportMeta(store)))
+	router.GET("/test/:testid/og.png", serveReportImage(store))
 	router.GET("/history/", page(cfg, historyMeta))
 	router.GET("/manifest.webmanifest", serveOrReverse("", cfg))
 	router.GET("/img/*path", serveOrReverse("", cfg))
