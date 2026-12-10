@@ -65,6 +65,10 @@ func (m *mockStorage) GetReport(testID uuid.UUID) ([]byte, []byte, error) {
 	return nil, nil, errors.New("not implemented")
 }
 
+func (m *mockStorage) GetReportJSON(testID uuid.UUID) ([]byte, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (m *mockStorage) ReportExists(testID uuid.UUID) (bool, error) {
 	m.existsCalls++
 	return m.reportExists, m.reportExistsErr

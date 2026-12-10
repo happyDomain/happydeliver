@@ -53,3 +53,29 @@ func TestGetReportSummary(t *testing.T) {
 		t.Errorf("unknown test: got error %v, want ErrNotFound", err)
 	}
 }
+
+func TestGetReportJSON(t *testing.T) {
+	store, err := NewStorage("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	testID := uuid.New()
+	const report = `{"score":85,"grade":"B"}`
+	if _, err := store.CreateReport(testID, []byte("raw"), []byte(report)); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := store.GetReportJSON(testID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != report {
+		t.Errorf("got %q, want %q", got, report)
+	}
+
+	if _, err := store.GetReportJSON(uuid.New()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown test: got error %v, want ErrNotFound", err)
+	}
+}

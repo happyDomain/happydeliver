@@ -87,6 +87,14 @@ func (f *fakeStorage) GetReport(testID uuid.UUID) ([]byte, []byte, error) {
 	return reportJSON, f.rawEmails[testID], nil
 }
 
+func (f *fakeStorage) GetReportJSON(testID uuid.UUID) ([]byte, error) {
+	reportJSON, ok := f.reports[testID]
+	if !ok {
+		return nil, storage.ErrNotFound
+	}
+	return reportJSON, nil
+}
+
 func (f *fakeStorage) ReportExists(testID uuid.UUID) (bool, error) {
 	_, ok := f.reports[testID]
 	return ok, nil

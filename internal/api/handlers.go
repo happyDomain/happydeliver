@@ -263,7 +263,7 @@ func (h *APIHandler) GetReport(c *gin.Context, id string) {
 		return
 	}
 
-	reportJSON, _, err := h.storage.GetReport(testUUID)
+	reportJSON, err := h.storage.GetReportJSON(testUUID)
 	if err != nil {
 		if err == storage.ErrNotFound {
 			c.JSON(http.StatusNotFound, model.Error{

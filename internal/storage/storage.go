@@ -45,6 +45,7 @@ type Storage interface {
 	// Report operations
 	CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte) (*Report, error)
 	GetReport(testID uuid.UUID) (reportJSON []byte, rawEmail []byte, err error)
+	GetReportJSON(testID uuid.UUID) ([]byte, error)
 	ReportExists(testID uuid.UUID) (bool, error)
 	UpdateReport(testID uuid.UUID, reportJSON []byte) error
 	DeleteOldReports(olderThan time.Time) (int64, error)
@@ -121,6 +122,20 @@ func (s *DBStorage) GetReport(testID uuid.UUID) ([]byte, []byte, error) {
 	}
 
 	return dbReport.ReportJSON, dbReport.RawEmail, nil
+}
+
+// GetReportJSON retrieves the report of a test ID, without the email it was
+// made from.
+func (s *DBStorage) GetReportJSON(testID uuid.UUID) ([]byte, error) {
+	var dbReport Report
+	if err := s.db.Select("report_json").Where("test_id = ?", testID).Order("created_at DESC").First(&dbReport).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to get report: %w", err)
+	}
+
+	return dbReport.ReportJSON, nil
 }
 
 // UpdateReport updates the report JSON for an existing test ID
