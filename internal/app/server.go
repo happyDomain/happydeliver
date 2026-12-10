@@ -120,7 +120,17 @@ func RunServer(cfg *config.Config) error {
 	log.Printf("Starting API server on %s", cfg.Bind)
 	log.Printf("Test email domain: %s", cfg.Email.Domain)
 
-	if err := http.ListenAndServe(cfg.Bind, routeHeadAsGet(router.Handler())); err != nil {
+	// No WriteTimeout: an analysis may legitimately take long before its
+	// response is written.
+	srv := &http.Server{
+		Addr:              cfg.Bind,
+		Handler:           routeHeadAsGet(router.Handler()),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       5 * time.Minute, // a MaxMessageSize EML over a slow uplink
+		IdleTimeout:       2 * time.Minute,
+	}
+
+	if err := srv.ListenAndServe(); err != nil {
 		return err
 	}
 
