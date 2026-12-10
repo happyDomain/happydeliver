@@ -39,6 +39,28 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
+// hostnameProfile accepts names made of letters, digits and inner hyphens,
+// with labels of 1 to 63 characters and at most 253 characters in all.
+// StrictDomainName only applies along with ValidateLabels.
+var hostnameProfile = idna.New(
+	idna.StrictDomainName(true),
+	idna.VerifyDNSLength(true),
+	idna.ValidateLabels(true),
+)
+
+// IsHostname reports whether name is a hostname in its ASCII form, such as
+// example.com, without a trailing dot, in any case. An internationalised name
+// has to be converted to its A-labels first, with ASCII.
+func IsHostname(name string) bool {
+	if strings.HasSuffix(name, ".") {
+		return false
+	}
+	lower := strings.ToLower(name)
+	// The profile converts U-labels, so a name that changes was not ASCII.
+	ascii, err := hostnameProfile.ToASCII(lower)
+	return err == nil && ascii == lower
+}
+
 // Normalize puts a hostname in comparable form: lowercased, trimmed, and
 // without the root dot, so that "Mail.Example.Com." and "mail.example.com" are
 // recognised as the same host.

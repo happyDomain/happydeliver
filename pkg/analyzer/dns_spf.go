@@ -313,36 +313,6 @@ func spfTerms(record string) []string {
 	return fields[1:]
 }
 
-// isValidHostnameSyntax reports whether name has the shape of a domain name:
-// dot-separated labels of 1 to 63 characters made of letters, digits and
-// hyphens, none of them starting or ending with a hyphen (RFC 1123 section
-// 2.1), for a total of at most 253 characters.
-func isValidHostnameSyntax(name string) bool {
-	if name == "" || len(name) > 253 {
-		return false
-	}
-
-	for _, label := range strings.Split(name, ".") {
-		if len(label) == 0 || len(label) > 63 {
-			return false
-		}
-
-		if label[0] == '-' || label[len(label)-1] == '-' {
-			return false
-		}
-
-		for i := 0; i < len(label); i++ {
-			switch c := label[i]; {
-			case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-':
-			default:
-				return false
-			}
-		}
-	}
-
-	return true
-}
-
 // heloLookupName normalizes the hostname announced at HELO/EHLO into a name that
 // could carry a policy of its own, or returns "" when the announcement is not
 // one.
@@ -369,7 +339,7 @@ func heloLookupName(helo string) string {
 	case !strings.Contains(name, "."):
 		// Single label (localhost, a LAN name): nothing publishable under it
 		return ""
-	case !isValidHostnameSyntax(name):
+	case !domainname.IsHostname(name):
 		// Malformed announcement (an empty label, an underscore, a stray
 		// character): no such name could be queried, let alone published
 		return ""

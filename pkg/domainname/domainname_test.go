@@ -21,7 +21,10 @@
 
 package domainname
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestNormalize holds the one form a hostname is compared under.
 func TestNormalize(t *testing.T) {
@@ -158,6 +161,34 @@ func TestOrganizationalOfURL(t *testing.T) {
 	for rawURL, want := range tests {
 		if got := OrganizationalOfURL(rawURL); got != want {
 			t.Errorf("OrganizationalOfURL(%q) = %q, want %q", rawURL, got, want)
+		}
+	}
+}
+
+func TestIsHostname(t *testing.T) {
+	for name, want := range map[string]bool{
+		"example.com":                    true,
+		"mail.example.org":               true,
+		"localhost":                      true,
+		"xn--xample-9ua.com":             true,
+		"192.0.2.1":                      true,
+		"Example.COM":                    true,
+		"":                               false,
+		"example.com.":                   false,
+		"-example.com":                   false,
+		"example-.com":                   false,
+		"a..b":                           false,
+		".example.com":                   false,
+		"_dmarc.example.com":             false,
+		"exa mple.com":                   false,
+		"<script>":                       false,
+		`"example.com`:                   false,
+		"éxample.com":                    false,
+		strings.Repeat("a", 64) + ".com": false,
+		strings.Repeat("a.", 127) + "aa": false,
+	} {
+		if got := IsHostname(name); got != want {
+			t.Errorf("IsHostname(%q) = %v, want %v", name, got, want)
 		}
 	}
 }

@@ -27,7 +27,6 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +41,7 @@ import (
 	"git.happydns.org/happyDeliver/internal/storage"
 	"git.happydns.org/happyDeliver/internal/utils"
 	"git.happydns.org/happyDeliver/internal/version"
+	"git.happydns.org/happyDeliver/pkg/domainname"
 )
 
 // EmailAnalyzer defines the interface for email analysis
@@ -511,12 +511,6 @@ func (h *APIHandler) TestDomain(c *gin.Context) {
 // _bimi.<domain>: a single DNS label.
 var bimiSelectorPattern = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9_-]{0,61}[a-zA-Z0-9])?$`)
 
-// bimiDomainPattern is the shape of the name the record is looked up under.
-// Binding does not enforce the schema pattern, so an empty or malformed domain
-// would otherwise reach the resolver and come back as "No BIMI record found",
-// which reads as a verdict on the domain rather than on the request.
-var bimiDomainPattern = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$`)
-
 // CheckBimi validates a domain's BIMI record on its own
 // (POST /bimi)
 func (h *APIHandler) CheckBimi(c *gin.Context) {
@@ -532,8 +526,12 @@ func (h *APIHandler) CheckBimi(c *gin.Context) {
 		return
 	}
 
-	domain := strings.TrimSuffix(strings.TrimSpace(request.Domain), ".")
-	if !bimiDomainPattern.MatchString(domain) {
+	// Binding does not enforce the schema pattern, so an empty or malformed
+	// domain would otherwise reach the resolver and come back as "No BIMI
+	// record found", which reads as a verdict on the domain rather than on
+	// the request.
+	domain := domainname.Normalize(request.Domain)
+	if !domainname.IsHostname(domain) {
 		c.JSON(http.StatusBadRequest, model.Error{
 			Error:   "invalid_domain",
 			Message: "Invalid domain name",
