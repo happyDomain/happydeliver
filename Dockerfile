@@ -32,7 +32,7 @@ RUN go generate ./... && \
     CGO_ENABLED=1 GOOS=linux go build -a -installsuffix cgo -ldflags="-w -s" -o happyDeliver ./cmd/happyDeliver
 
 # Stage 3: Prepare perl and spamass-milt
-FROM alpine:3.24 AS pl
+FROM alpine:3.25 AS pl
 
 RUN apk add --no-cache \
     build-base \
@@ -95,7 +95,7 @@ RUN wget https://download-mirror.savannah.gnu.org/releases/spamass-milt/spamass-
     ./configure && make install
 
 # Stage 4: Runtime image with Postfix and all filters
-FROM alpine:3.24
+FROM alpine:3.25
 
 # Install all required packages
 RUN apk add --no-cache \
