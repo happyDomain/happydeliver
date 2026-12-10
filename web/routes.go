@@ -375,12 +375,24 @@ func servePage(meta metaFunc, o origin) gin.HandlerFunc {
 			return
 		}
 
+		m := meta(c)
+
+		// The URL of a prerendered page is the one it was built for,
+		// whatever path led to it. The URL of an indexable page drops
+		// its query string, to be its canonical URL; the others keep
+		// it, as it can choose what they show, such as a BIMI selector.
+		pageURL := c.Request.URL.RequestURI()
+		if file != fallbackPage {
+			pageURL = "/" + strings.TrimSuffix(file, "index.html")
+		} else if !m.NoIndex {
+			pageURL = c.Request.URL.EscapedPath()
+		}
+
 		// The prerendered pages carry their own title and description,
-		// not the absolute URL of their image, which only the request
-		// tells.
+		// not the absolute URLs of their image and of themselves, which
+		// only the request tells.
 		var head string
 		if file == fallbackPage {
-			m := meta(c)
 			if m.Image == "" {
 				m.Image = defaultImage
 			}
@@ -389,6 +401,11 @@ func servePage(meta metaFunc, o origin) gin.HandlerFunc {
 		} else {
 			head = imageHTML(o.absoluteURL(c, defaultImage))
 		}
+		// The prerendered pages are all meant to be indexed, whatever the
+		// route that served them: a path not cleaned, which only NoRoute
+		// matches, is the one that needs its canonical URL most.
+		canonical := file != fallbackPage || !m.NoIndex
+		head += urlHTML(o.absoluteURL(c, pageURL), canonical)
 
 		renderPage(c, tpl, head)
 	}
@@ -435,7 +452,7 @@ func serveOrReverse(forced_url string, cfg *config.Config) gin.HandlerFunc {
 						v, _ := io.ReadAll(resp.Body)
 
 						// As for the prerendered pages, see above.
-						renderPage(c, buildIndexTemplate(v), imageHTML(o.absoluteURL(c, defaultImage)))
+						renderPage(c, buildIndexTemplate(v), imageHTML(o.absoluteURL(c, defaultImage))+urlHTML(o.absoluteURL(c, c.Request.URL.RequestURI()), false))
 					}
 				}
 			}

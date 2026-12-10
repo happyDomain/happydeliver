@@ -86,10 +86,15 @@ var titlePattern = regexp.MustCompile(`<title>([^<]*)</title>`)
 
 func get(t *testing.T, target string) *httptest.ResponseRecorder {
 	t.Helper()
+	return getWith(t, config.DefaultConfig(), target)
+}
+
+func getWith(t *testing.T, cfg *config.Config, target string) *httptest.ResponseRecorder {
+	t.Helper()
 
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	DeclareRoutes(config.DefaultConfig(), summaries, router)
+	DeclareRoutes(cfg, summaries, router)
 
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
@@ -378,5 +383,54 @@ func TestDecodeReport(t *testing.T) {
 
 	if _, err := decodeReport([]byte(`not json`)); err == nil {
 		t.Error("no error on a report that is not JSON")
+	}
+}
+
+var (
+	ogURLPattern     = regexp.MustCompile(`<meta property="og:url" content="([^"]*)"`)
+	canonicalPattern = regexp.MustCompile(`<link rel="canonical" href="([^"]*)"`)
+)
+
+// TestPageURL checks that every page names its own absolute URL to link
+// previews, and that the indexable ones give it as canonical, without the
+// query string. The others keep it, as it can change what they show.
+func TestPageURL(t *testing.T) {
+	public := config.DefaultConfig()
+	public.PublicURL = "https://happydeliver.example.net"
+
+	for _, tt := range []struct {
+		cfg       *config.Config
+		target    string
+		url       string
+		canonical bool
+	}{
+		{config.DefaultConfig(), "/", "http://example.com/", true},
+		{config.DefaultConfig(), "/?utm_source=example", "http://example.com/", true},
+		{config.DefaultConfig(), "/blacklist/?ip=192.0.2.1", "http://example.com/blacklist/", true},
+		{config.DefaultConfig(), "/domain/", "http://example.com/domain/", true},
+		// Paths only NoRoute matches still lead to the prerendered page.
+		{config.DefaultConfig(), "/x/../bimi/", "http://example.com/bimi/", true},
+		{config.DefaultConfig(), "/bimi/example.com", "http://example.com/bimi/example.com", false},
+		{config.DefaultConfig(), "/bimi/example.com?selector=brand2&local_part=a%26b", "http://example.com/bimi/example.com?selector=brand2&amp;local_part=a%26b", false},
+		{config.DefaultConfig(), "/bimi/%22%3E%3Cb%3E", "http://example.com/bimi/%22%3E%3Cb%3E", false},
+		{config.DefaultConfig(), "/test/" + utils.UUIDToBase32(reportID), "http://example.com/test/" + utils.UUIDToBase32(reportID), false},
+		{config.DefaultConfig(), "/history/", "http://example.com/history/", false},
+		{public, "/bimi/", "https://happydeliver.example.net/bimi/", true},
+		{public, "/test/" + utils.UUIDToBase32(reportID), "https://happydeliver.example.net/test/" + utils.UUIDToBase32(reportID), false},
+	} {
+		body := getWith(t, tt.cfg, tt.target).Body.String()
+
+		if m := ogURLPattern.FindAllStringSubmatch(body, -1); len(m) != 1 || m[0][1] != tt.url {
+			t.Errorf("GET %s: og:url %q, want one %q", tt.target, m, tt.url)
+		}
+
+		m := canonicalPattern.FindAllStringSubmatch(body, -1)
+		if !tt.canonical {
+			if len(m) != 0 {
+				t.Errorf("GET %s: canonical %q, want none on a page kept out of search engines", tt.target, m)
+			}
+		} else if len(m) != 1 || m[0][1] != tt.url {
+			t.Errorf("GET %s: canonical %q, want one %q", tt.target, m, tt.url)
+		}
 	}
 }

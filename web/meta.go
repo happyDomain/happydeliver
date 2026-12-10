@@ -108,8 +108,25 @@ func imageHTML(url string) string {
 		`<meta name="twitter:image" content="` + url + `">`
 }
 
-// origin is where the pages are reached from, to make absolute the URLs a
-// link preview needs.
+// urlHTML renders the tags that name the URL of a page: og:url, and, for a
+// page search engines may index, its canonical URL, so that the links to it
+// with a query string or under another path count as one. url must be
+// absolute: nothing is rendered otherwise, the host being unknown.
+func urlHTML(url string, canonical bool) string {
+	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+		return ""
+	}
+
+	url = html.EscapeString(url)
+	s := `<meta property="og:url" content="` + url + `">`
+	if canonical {
+		s += `<link rel="canonical" href="` + url + `">`
+	}
+	return s
+}
+
+// origin is where the pages are reached from, to make absolute the URLs
+// link previews and search engines need.
 type origin struct {
 	// public is the -public-url, scheme://host. Empty, each request tells
 	// its own.

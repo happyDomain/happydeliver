@@ -175,13 +175,14 @@ take a comma separated list, and `none` clears what a config file or the
 environment already set. A warning is logged when an undeclared peer sends a
 forwarded header.
 
-Link previews need the absolute URL of their image. Give the address your
+Link previews and search engines need absolute URLs: of the preview image,
+and of the page itself (`og:url`, canonical link). Give the address your
 users reach happyDeliver on with `-public-url` (`HAPPYDELIVER_PUBLIC_URL`),
 e.g. `https://happydeliver.example.com`. Without it, happyDeliver reads it
 from each request, and from the `X-Forwarded-Proto` and `X-Forwarded-Host` of
 a trusted proxy: have your proxy send them (nginx needs `proxy_set_header`),
-or shared links will point their image at `http://` or at the proxy upstream
-host.
+or shared links will point their image, and pages their canonical URL, at
+`http://` or at the proxy upstream host.
 
 #### Mail relays in front of the MTA
 

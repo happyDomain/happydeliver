@@ -31,8 +31,8 @@ import (
 func declareFlags(o *Config) {
 	flag.StringVar(&o.DevProxy, "dev", o.DevProxy, "Proxify traffic to this host for static assets")
 	flag.StringVar(&o.Bind, "bind", o.Bind, "Bind port/socket")
-	flag.Var(&ProxyList{&o.TrustedProxies}, "trusted-proxy", "Exact IP address (or CIDR block) of a reverse proxy allowed to set X-Forwarded-For/X-Real-IP, and X-Forwarded-Proto/X-Forwarded-Host for the absolute URL of link preview images unless -public-url is set; may be repeated or comma separated; use \"none\" to clear what a config file or the environment already set; empty (default) trusts no proxy")
-	flag.StringVar(&o.PublicURL, "public-url", o.PublicURL, "Scheme and host the web interface is reached on, e.g. https://happydeliver.example.com, for the absolute URL of link preview images (default: read from each request, and from X-Forwarded-Proto/X-Forwarded-Host of a trusted proxy)")
+	flag.Var(&ProxyList{&o.TrustedProxies}, "trusted-proxy", "Exact IP address (or CIDR block) of a reverse proxy allowed to set X-Forwarded-For/X-Real-IP, and X-Forwarded-Proto/X-Forwarded-Host for the absolute URLs of link previews and canonical links unless -public-url is set; may be repeated or comma separated; use \"none\" to clear what a config file or the environment already set; empty (default) trusts no proxy")
+	flag.StringVar(&o.PublicURL, "public-url", o.PublicURL, "Scheme and host the web interface is reached on, e.g. https://happydeliver.example.com, for the absolute URLs of link previews and canonical links (default: read from each request, and from X-Forwarded-Proto/X-Forwarded-Host of a trusted proxy)")
 	flag.StringVar(&o.Database.Type, "database-type", o.Database.Type, "Select the database type between sqlite, postgres")
 	flag.StringVar(&o.Database.DSN, "database-dsn", o.Database.DSN, "Database DSN or path")
 	flag.StringVar(&o.Email.Domain, "domain", o.Email.Domain, "Domain used to receive emails")

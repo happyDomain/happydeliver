@@ -113,8 +113,8 @@ The container accepts these environment variables:
 
 - `HAPPYDELIVER_DOMAIN`: Email domain for test addresses (default: happydeliver.local)
 - `HAPPYDELIVER_RECEIVER_HOSTNAME`: Hostname used to filter `Authentication-Results` headers (see below)
-- `HAPPYDELIVER_PUBLIC_URL`: Scheme and host users reach the web interface on, e.g. `https://happydeliver.example.com`, for the absolute URL of link preview images. Unset, it is read from each request, and from the forwarded headers of a trusted proxy
-- `HAPPYDELIVER_TRUSTED_PROXY`: Exact address of the reverse proxy in front of the web interface, if any, so that its `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` are honoured (the last two give the absolute URL of link preview images, unless `HAPPYDELIVER_PUBLIC_URL` is set). Unset, forwarded headers are ignored
+- `HAPPYDELIVER_PUBLIC_URL`: Scheme and host users reach the web interface on, e.g. `https://happydeliver.example.com`, for the absolute URLs of link previews and canonical links. Unset, it is read from each request, and from the forwarded headers of a trusted proxy
+- `HAPPYDELIVER_TRUSTED_PROXY`: Exact address of the reverse proxy in front of the web interface, if any, so that its `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` are honoured (the last two give the absolute URLs of link previews and canonical links, unless `HAPPYDELIVER_PUBLIC_URL` is set). Unset, forwarded headers are ignored
 - `HAPPYDELIVER_TRUSTED_RELAY`: Exact address of a mail relay in front of the embedded Postfix (a front MX), if any, so that new tests are counted against the server it received them from rather than against the relay. Loopback is always trusted; never list the Docker bridge gateway
 - `POSTFIX_CERT_FILE` / `POSTFIX_KEY_FILE`: TLS certificate and key paths for Postfix SMTP
 - `POSTFIX_MESSAGE_RATE_LIMIT`: Messages, and recipients, Postfix accepts per minute from one SMTP client, beyond which it answers a temporary error (default: 20, `0` for no limit). happyDeliver also holds each sending IP to `HAPPYDELIVER_ANALYSIS_RATE_LIMIT` new tests a minute; this one turns a flood away before it reaches the queue

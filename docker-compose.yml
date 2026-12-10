@@ -25,8 +25,9 @@ services:
     environment:
       # Set your domain
       HAPPYDELIVER_DOMAIN: happydeliver.local
-      # The address users reach the web interface on, for the absolute URL
-      # of link preview images. Left unset, it is read from each request.
+      # The address users reach the web interface on, for the absolute URLs
+      # of link previews and canonical links. Left unset, it is read from
+      # each request.
       # HAPPYDELIVER_PUBLIC_URL: https://happydeliver.example.com
       # If a reverse proxy fronts happyDeliver, declare its exact address so
       # that X-Forwarded-For is honoured. Left unset, forwarded headers are
