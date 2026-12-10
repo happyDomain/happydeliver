@@ -67,7 +67,7 @@ type DNSAnalyzer struct {
 	// legitimacy unexamined, which the report says rather than hides.
 	VMCRoots *x509.CertPool
 	// publicAddr tells the addresses a sender on the Internet can reach.
-	// Nil means netguard.IsPublic; tests swap it to accept the documentation
+	// Nil means netguard.IsGloballyRoutable; tests swap it to accept the documentation
 	// ranges they use.
 	publicAddr func(net.IP) bool
 }

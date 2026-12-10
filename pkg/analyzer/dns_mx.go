@@ -26,11 +26,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"strings"
 
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/utils"
-	"git.happydns.org/happyDeliver/pkg/netguard"
+	"git.happydns.org/netguard"
 )
 
 // nullMXHost is the target of a null MX, by which a domain declares that it
@@ -156,7 +157,8 @@ func (d *DNSAnalyzer) isPublicAddr(addr string) bool {
 	if d.publicAddr != nil {
 		return d.publicAddr(net.ParseIP(addr))
 	}
-	return netguard.IsPublicString(addr)
+	ip, err := netip.ParseAddr(addr)
+	return err == nil && netguard.IsGloballyRoutable(ip)
 }
 
 // isNullMXRecords reports whether records are what checkMXRecords makes of
