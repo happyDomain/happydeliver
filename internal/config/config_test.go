@@ -23,6 +23,7 @@ package config
 
 import (
 	"flag"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -158,6 +159,30 @@ func TestValidate(t *testing.T) {
 				t.Errorf("Validate() error = %v, wantErr %v", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+// TestValidateOutboundGuard checks that Validate builds the guard of
+// -outbound-allowed-target: public addresses only by default, plus the
+// targets listed.
+func TestValidateOutboundGuard(t *testing.T) {
+	c := &Config{
+		Email:    EmailConfig{Domain: "example.com", TestAddressPrefix: "test-"},
+		Database: DatabaseConfig{Type: "sqlite", DSN: "happydeliver.db"},
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("Validate() => %v", err)
+	}
+	if c.OutboundGuard.AllowsIP(net.ParseIP("10.1.2.3")) {
+		t.Error("the default guard allows 10.1.2.3, want public addresses only")
+	}
+
+	c.OutboundAllowedTargets = []string{"10.0.0.0/8"}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("Validate() => %v", err)
+	}
+	if !c.OutboundGuard.AllowsIP(net.ParseIP("10.1.2.3")) || c.OutboundGuard.AllowsIP(net.ParseIP("192.168.1.1")) {
+		t.Error("the guard of -outbound-allowed-target 10.0.0.0/8 does not allow 10.1.2.3 alone")
 	}
 }
 

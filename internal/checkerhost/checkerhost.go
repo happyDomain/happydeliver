@@ -46,12 +46,12 @@ type Host struct {
 	Resolvers []string
 }
 
-// FromConfig is the host the configuration describes: the resolver of
-// -dns-resolver, when it is set.
+// FromConfig is the host the configuration describes: the guard of
+// -outbound-allowed-target, and the resolver of -dns-resolver, when it is set.
 func FromConfig(cfg *config.Config) Host {
 	// Validate has already parsed it: an error cannot happen here.
 	servers, _ := sdkresolver.Parse(cfg.Analysis.DNSResolver)
-	return Host{Resolvers: servers}
+	return Host{Guard: cfg.OutboundGuard, Resolvers: servers}
 }
 
 // Context returns ctx carrying the guard and the resolvers of h, for a call

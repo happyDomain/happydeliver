@@ -279,7 +279,7 @@ DNSSEC needs a validating resolver to tell a signed zone from a forged answer:
 
 The domain page also probes the MX of the domain on port 25, as a sending server delivering to it would (`POST /api/domain/mail-servers`, asked in parallel of `POST /api/domain` as it can take tens of seconds): TCP reachability of every address of every MX, 220 banner, EHLO, STARTTLS and the certificate presented (through [checker-smtp](https://git.happydns.org/checker-smtp) and [checker-tls](https://git.happydns.org/checker-tls)), DANE TLSA matching ([checker-dane](https://git.happydns.org/checker-dane)), reverse DNS, and whether the null sender, `postmaster@` and relaying are accepted. **No mail is sent**: every transaction stops at `RCPT`. It is graded on its own: A+ is reserved to domains deploying MTA-STS in enforce mode or DANE correctly; an open relay or authentication offered in clear yields an F. The analysis of a received message never connects to any MX.
 
-Safeguards: addresses not routable on the Internet are never connected to, results are cached per domain, and the probes are limited per client address and per domain. The open relay test sends `RCPT TO:<relay-test@DOMAIN>`, `DOMAIN` being the receiving domain of the instance (`-domain`), so a relay accepting it would only bring the message back to you; it is skipped while that domain is the default `happydeliver.local`. When no MX answers and neither does a server known to accept connections, the result says this instance cannot reach port 25 instead of blaming the domain.
+Safeguards: addresses not routable on the Internet are never connected to (unless listed in `-outbound-allowed-target`), results are cached per domain, and the probes are limited per client address and per domain. The open relay test sends `RCPT TO:<relay-test@DOMAIN>`, `DOMAIN` being the receiving domain of the instance (`-domain`), so a relay accepting it would only bring the message back to you; it is skipped while that domain is the default `happydeliver.local`. When no MX answers and neither does a server known to accept connections, the result says this instance cannot reach port 25 instead of blaming the domain.
 
 | Flag | Environment variable | Default | Description |
 |------|----------------------|---------|-------------|
@@ -288,6 +288,7 @@ Safeguards: addresses not routable on the Internet are never connected to, resul
 | `-mx-probe-timeout` | `HAPPYDELIVER_MX_PROBE_TIMEOUT` | `12s` | Timeout of the probe of one MX address |
 | `-mx-probe-witness` | `HAPPYDELIVER_MX_PROBE_WITNESS` | `gmail-smtp-in.l.google.com` | MX known to accept connections, to tell a blocked port 25 from servers that are down |
 | `-mx-probe-cache-ttl` | `HAPPYDELIVER_MX_PROBE_CACHE_TTL` | `10m` | How long the result of a domain is reused |
+| `-outbound-allowed-target` | `HAPPYDELIVER_OUTBOUND_ALLOWED_TARGET` or `HAPPYDOMAIN_OUTBOUND_ALLOWED_TARGET` | *public addresses only* | IP address or CIDR block the probes may reach although it is not publicly routable, as happyDomain's option of the same name; repeated or comma separated, `none` clears it. Anyone testing a domain whose MX points there gets the instance to connect to it |
 
 #### Postfix LMTP Transport
 

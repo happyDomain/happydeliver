@@ -124,3 +124,72 @@ func TestProxyListSet(t *testing.T) {
 		})
 	}
 }
+
+func TestTargetListSet(t *testing.T) {
+	tests := []struct {
+		name    string
+		values  []string
+		want    []string
+		wantErr bool
+	}{
+		{
+			name:   "comma separated, as given by an environment variable",
+			values: []string{"127.0.0.1, 10.0.0.0/8 ,2001:db8::/32"},
+			want:   []string{"127.0.0.1", "10.0.0.0/8", "2001:db8::/32"},
+		},
+		{
+			name:   "repeated flag accumulates",
+			values: []string{"127.0.0.1", "192.168.0.0/16"},
+			want:   []string{"127.0.0.1", "192.168.0.0/16"},
+		},
+		{
+			name:   "none clears what a lower-precedence source set",
+			values: []string{"10.0.0.0/8", "none, 127.0.0.1"},
+			want:   []string{"127.0.0.1"},
+		},
+		{
+			name:    "invalid address is refused",
+			values:  []string{"mx.example.com"},
+			wantErr: true,
+		},
+		{
+			// Would allow a whole subnet to an operator who wrote one host.
+			name:    "prefix with host bits set is refused",
+			values:  []string{"192.168.1.5/24"},
+			wantErr: true,
+		},
+		{
+			name:    "IPv4-mapped address is refused",
+			values:  []string{"::ffff:127.0.0.1"},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			l := &TargetList{&got}
+
+			var err error
+			for _, value := range tt.values {
+				if err = l.Set(value); err != nil {
+					break
+				}
+			}
+
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("Set(%v) = nil error, want an error", tt.values)
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("Set(%v) => %s", tt.values, err.Error())
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Fatalf("Set(%v) = %v, want %v", tt.values, got, tt.want)
+			}
+		})
+	}
+}
