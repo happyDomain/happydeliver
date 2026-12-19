@@ -34,6 +34,7 @@ import (
 	"time"
 
 	sdkresolver "git.happydns.org/checker-sdk-go/checker/resolver"
+	"git.happydns.org/netguard"
 
 	"git.happydns.org/happyDeliver/pkg/bimi"
 	"git.happydns.org/happyDeliver/pkg/domainname"
@@ -80,6 +81,14 @@ type Config struct {
 	// header is believed about the sending IP. Never list a network that
 	// NATs arbitrary senders: they could then forge the IP counted.
 	TrustedRelays []string
+	// OutboundAllowedTargets lists the IP addresses and CIDR blocks the
+	// checkers of the domain test may reach although they are not publicly
+	// routable, as happyDomain's option of the same name. Empty, the
+	// default, allows public addresses only.
+	OutboundAllowedTargets []string
+	// OutboundGuard is the policy built from OutboundAllowedTargets by
+	// Validate, so that a list it cannot read is reported at startup.
+	OutboundGuard *netguard.Guard `json:"-"`
 }
 
 // DatabaseConfig contains database connection settings
@@ -279,6 +288,12 @@ func ConsolidateConfig() (opts *Config, err error) {
 		log.Println("No trusted proxy configured: X-Forwarded-For and X-Real-IP headers are ignored, clients are identified by their socket address. If happyDeliver runs behind a reverse proxy, declare it with -trusted-proxy.")
 	}
 
+	// Allowed targets widen what anyone testing a domain can make this
+	// instance connect to, so log them at startup.
+	if len(opts.OutboundAllowedTargets) > 0 {
+		log.Printf("The checkers of the domain test may reach public addresses, plus: %s\n", strings.Join(opts.OutboundAllowedTargets, ", "))
+	}
+
 	return
 }
 
@@ -297,6 +312,11 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("invalid BIMI root certificates: %w", err)
 	}
 	c.Analysis.VMCRoots = roots
+
+	c.OutboundGuard, err = netguard.New("outbound", "-outbound-allowed-target", c.OutboundAllowedTargets)
+	if err != nil {
+		return fmt.Errorf("invalid -outbound-allowed-target: %w", err)
+	}
 
 	// A host name is refused: resolving it would need the very resolver
 	// being configured.

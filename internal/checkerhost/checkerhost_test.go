@@ -57,8 +57,16 @@ func TestFromConfig(t *testing.T) {
 		t.Errorf("FromConfig(unset) = %+v, want the defaults", h)
 	}
 
+	guard, err := netguard.New("outbound", "-outbound-allowed-target", []string{"10.0.0.0/8"})
+	if err != nil {
+		t.Fatalf("netguard.New() => %v", err)
+	}
+	cfg.OutboundGuard = guard
 	cfg.Analysis.DNSResolver = "192.0.2.53:53"
 	h := checkerhost.FromConfig(cfg)
+	if h.Guard != guard {
+		t.Errorf("FromConfig.Guard = %p, want the one Validate built, %p", h.Guard, guard)
+	}
 	if !slices.Equal(h.Resolvers, []string{"192.0.2.53:53"}) {
 		t.Errorf("FromConfig.Resolvers = %q, want 192.0.2.53:53", h.Resolvers)
 	}
