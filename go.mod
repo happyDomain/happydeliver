@@ -3,7 +3,7 @@ module git.happydns.org/happyDeliver
 go 1.26.0
 
 require (
-	git.happydns.org/checker-blacklist v0.5.2
+	git.happydns.org/checker-blacklist v0.5.3
 	git.happydns.org/checker-dane v0.2.0
 	git.happydns.org/checker-sdk-go v1.13.0
 	git.happydns.org/checker-smtp v0.1.0

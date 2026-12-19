@@ -32,6 +32,7 @@ import (
 
 	blacklist "git.happydns.org/checker-blacklist/checker"
 	"git.happydns.org/happyDeliver/internal/api"
+	"git.happydns.org/happyDeliver/internal/checkerhost"
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/lmtp"
 	"git.happydns.org/happyDeliver/internal/mailservers"
@@ -82,7 +83,7 @@ func RunServer(cfg *config.Config) error {
 	analyzerAdapter.LimitProbes(probes)
 
 	// Create API handler
-	blacklistChecker := reputation.NewChecker(blacklist.Provider(), cfg.Analysis.Blacklist)
+	blacklistChecker := reputation.NewChecker(blacklist.Provider(), cfg.Analysis.Blacklist).WithHost(checkerhost.FromConfig(cfg))
 	handler := api.NewAPIHandler(store, cfg, analyzerAdapter, blacklistChecker, analyses)
 	if svc := mailservers.NewFromConfig(cfg); svc != nil {
 		handler.WithMailServers(svc)

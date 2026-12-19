@@ -32,6 +32,7 @@ import (
 
 	blacklist "git.happydns.org/checker-blacklist/checker"
 
+	"git.happydns.org/happyDeliver/internal/checkerhost"
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/reputation"
@@ -60,7 +61,7 @@ func NewEmailAnalyzer(cfg *config.Config) *EmailAnalyzer {
 		RspamdAPIURL:      cfg.Analysis.RspamdAPIURL,
 		RspamdScanURL:     cfg.Analysis.RspamdScanURL,
 		VMCRoots:          cfg.Analysis.VMCRoots,
-		ReputationChecker: reputation.NewChecker(blacklist.Provider(), cfg.Analysis.Blacklist),
+		ReputationChecker: reputation.NewChecker(blacklist.Provider(), cfg.Analysis.Blacklist).WithHost(checkerhost.FromConfig(cfg)),
 	})
 
 	return &EmailAnalyzer{

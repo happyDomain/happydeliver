@@ -44,6 +44,7 @@ import (
 	tlscontract "git.happydns.org/checker-tls/contract"
 	"github.com/miekg/dns"
 
+	"git.happydns.org/happyDeliver/internal/checkerhost"
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/utils"
 	"git.happydns.org/happyDeliver/pkg/analyzer"
@@ -99,6 +100,8 @@ type Prober struct {
 	policies *analyzer.MailPolicyChecker
 	smtp     sdk.ObservationProvider
 	tls      sdk.ObservationProvider
+	// host is the guard and the resolvers the checkers run with.
+	host checkerhost.Host
 	// publicAddr tells the addresses the probes may connect to.
 	publicAddr func(net.IP) bool
 	// reachable tells whether a TCP connection to host:25 succeeds, for
@@ -129,6 +132,16 @@ func NewProber(opts Options, resolver analyzer.DNSResolver, secure analyzer.Secu
 		reachable:  dialSMTP,
 		now:        time.Now,
 	}
+}
+
+// WithHost sets the guard the prober connects under and the resolvers the
+// checkers ask. Without it, the defaults apply: public addresses only, which
+// is what a sender on the Internet can reach, and the resolvers of
+// /etc/resolv.conf.
+func (p *Prober) WithHost(h checkerhost.Host) *Prober {
+	p.host = h
+	p.publicAddr = h.Guard.AllowsIP
+	return p
 }
 
 // dialSMTP tells whether host accepts TCP connections on port 25.
@@ -166,6 +179,9 @@ func (p *Prober) Probe(ctx context.Context, domain string) *model.MailServersRes
 		Status:   model.MailServersResultStatusComplete,
 		CachedAt: utils.PtrTo(p.now().UTC()),
 	}
+	// The checkers, and the witness, run under the guard and ask the
+	// resolvers of the host.
+	ctx = p.host.Context(ctx)
 
 	// The MTA-STS policy is fetched while the servers are probed: the
 	// verdict needs both, and neither waits on the other.

@@ -273,7 +273,7 @@ DNSSEC needs a validating resolver to tell a signed zone from a forged answer:
 
 | Flag | Environment variable | Default | Description |
 |------|----------------------|---------|-------------|
-| `-dns-resolver` | `HAPPYDELIVER_DNS_RESOLVER` | first `nameserver` of `/etc/resolv.conf` | DNSSEC-validating resolver (`ip` or `ip:port`) asked for DNSSEC and TLSA records. A host name is refused. With a resolver that does not validate, signed zones are reported as *unvalidated* |
+| `-dns-resolver` | `HAPPYDELIVER_DNS_RESOLVER` | first `nameserver` of `/etc/resolv.conf` | DNSSEC-validating resolver (`ip` or `ip:port`) asked for DNSSEC and TLSA records, and by the blacklist, SMTP, TLS and DANE checkers for their recursive queries. A host name is refused. With a resolver that does not validate, signed zones are reported as *unvalidated*; DNSBLs refuse the large public resolvers |
 
 #### Domain Test: Mail Servers
 

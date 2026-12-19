@@ -25,6 +25,7 @@ import (
 	"log"
 	"strings"
 
+	"git.happydns.org/happyDeliver/internal/checkerhost"
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/pkg/analyzer"
 	"git.happydns.org/happyDeliver/pkg/domainname"
@@ -63,7 +64,7 @@ func NewFromConfig(cfg *config.Config) *Service {
 		log.Printf("Open relay test of the mail servers disabled: the receiving domain %q is not a public domain", cfg.Email.Domain)
 	}
 	policies := analyzer.NewMailPolicyChecker(cfg.Analysis.DNSTimeout, cfg.Analysis.HTTPTimeout, resolver)
-	return NewService(NewProber(opts, resolver, secure, policies), cfg.Analysis.MXProbe.CacheTTL)
+	return NewService(NewProber(opts, resolver, secure, policies).WithHost(checkerhost.FromConfig(cfg)), cfg.Analysis.MXProbe.CacheTTL)
 }
 
 // RelayRecipient is the address the open relay test sends to: one of the

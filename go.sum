@@ -1,7 +1,7 @@
 code.dny.dev/ssrf v0.3.0 h1:QDbeKauc3vR5/w9TwlhVYAQwK15cECL7sHkCUUT55ms=
 code.dny.dev/ssrf v0.3.0/go.mod h1:5thKUcQNqSxzz5TVBRkvHZOGmfRM3vI+WU2GGx9xUbw=
-git.happydns.org/checker-blacklist v0.5.2 h1:Ud+Fe9sbO7qK1Ea0GkyL+yyKjdZEvbRntOtWvopBnq4=
-git.happydns.org/checker-blacklist v0.5.2/go.mod h1:+r4KJobvypx9xixg2Vsjd7rIpRxxlD9HfwJQnz35kKo=
+git.happydns.org/checker-blacklist v0.5.3 h1:TdmO/2wO7GztoY+qezNVl6qlievT9X8RITExl8kyEkU=
+git.happydns.org/checker-blacklist v0.5.3/go.mod h1:OKdpnq2emW84nAHxqKtxlUkr2hDy8LOMRadywRjXCcs=
 git.happydns.org/checker-dane v0.2.0 h1:itN9q3zfZeiJgibyjUhQsHDr5StLSDk5CgOHBE3OWw8=
 git.happydns.org/checker-dane v0.2.0/go.mod h1:GEdoDOO4LdwQQouPgl0JHyOFsMWGSp2mxdU5H9FCses=
 git.happydns.org/checker-sdk-go v1.13.0 h1:UJaUIiDTa8+FLPVEjiuD2IaBG6IncK0yYNwVQ8f/uHo=

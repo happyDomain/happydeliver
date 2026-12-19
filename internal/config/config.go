@@ -106,9 +106,11 @@ type AnalysisConfig struct {
 	// send, redirections included; 0 lifts it.
 	MaxProbeRequests uint
 	// DNSResolver is the DNSSEC-validating resolver ("ip" or "ip:port")
-	// the domain test asks for DNSSEC and DANE. Empty takes the first
-	// nameserver of /etc/resolv.conf. The analysis of received mail never
-	// uses it. Validate puts it in canonical "ip:port" form.
+	// the domain test asks for DNSSEC and DANE, and the one the checkers of
+	// happyDomain (blacklist, SMTP, TLS, DANE) send their recursive queries
+	// to. Empty takes the first nameserver of /etc/resolv.conf for DNSSEC
+	// and DANE, and leaves the checkers to /etc/resolv.conf. Validate puts
+	// it in canonical "ip:port" form.
 	DNSResolver string
 
 	RBLs         []string
