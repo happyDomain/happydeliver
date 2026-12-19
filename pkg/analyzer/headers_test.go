@@ -1550,6 +1550,30 @@ func TestAlignmentScoreFollowsDMARCModes(t *testing.T) {
 		}
 	}
 
+	// With nothing aligned, the advice names where each identity would align.
+	for _, tt := range []struct {
+		aspf, adkim string
+		want        []string
+		notWant     string
+	}{
+		{"relaxed", "strict", []string{"example.com itself, as your DMARC policy sets adkim=s", "bounce.example.com"}, "aspf=s"},
+		{"strict", "strict", []string{"adkim=s", "example.com itself, as your DMARC policy sets aspf=s"}, "bounce."},
+	} {
+		_, issues := calculateAlignmentScore(alignment, record(tt.aspf, tt.adkim))
+		if len(issues) != 1 || issues[0].Type != model.IssueTypeDomainMisaligned {
+			t.Fatalf("aspf=%s adkim=%s: issues = %v, want domain_misaligned", tt.aspf, tt.adkim, issueTypes(issues))
+		}
+		advice := utils.Deref(issues[0].Advice)
+		for _, want := range tt.want {
+			if !strings.Contains(advice, want) {
+				t.Errorf("aspf=%s adkim=%s: advice = %q, want %q", tt.aspf, tt.adkim, advice, want)
+			}
+		}
+		if strings.Contains(advice, tt.notWant) {
+			t.Errorf("aspf=%s adkim=%s: advice = %q, not want %q", tt.aspf, tt.adkim, advice, tt.notWant)
+		}
+	}
+
 	// Strict SPF with the same Return-Path domain: aligned, while a DKIM
 	// signature of a subdomain only counts as long as adkim is relaxed.
 	sameRP := *alignment
@@ -1560,6 +1584,9 @@ func TestAlignmentScoreFollowsDMARCModes(t *testing.T) {
 	}
 	if !strings.Contains(issues[0].Message, "adkim=s") {
 		t.Errorf("message = %q, want it to name adkim=s", issues[0].Message)
+	}
+	if advice := utils.Deref(issues[0].Advice); !strings.Contains(advice, "example.com itself, as your DMARC policy sets adkim=s") {
+		t.Errorf("advice = %q, want the From domain itself", advice)
 	}
 
 	// Strict SPF with a Return-Path on a subdomain: misaligned, and the
