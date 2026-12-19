@@ -30,6 +30,7 @@ import (
 	blacklist "git.happydns.org/checker-blacklist/checker"
 	sdk "git.happydns.org/checker-sdk-go/checker"
 
+	"git.happydns.org/happyDeliver/internal/checkerhost"
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/model"
 )
@@ -48,11 +49,20 @@ const collectTimeout = 60 * time.Second
 type Checker struct {
 	provider sdk.ObservationProvider
 	cfg      config.BlacklistConfig
+	// host is the guard and the resolvers the provider runs with.
+	host checkerhost.Host
 }
 
 // NewChecker builds a checker over the provider.
 func NewChecker(provider sdk.ObservationProvider, cfg config.BlacklistConfig) *Checker {
 	return &Checker{provider: provider, cfg: cfg}
+}
+
+// WithHost sets the guard and the resolvers the provider runs with. Without
+// it, the defaults of checkerhost.Host apply.
+func (c *Checker) WithHost(h checkerhost.Host) *Checker {
+	c.host = h
+	return c
 }
 
 // options is what a collection against the domain sends the provider.
@@ -96,7 +106,7 @@ func (c *Checker) Check(ctx context.Context, domain string) *model.DomainBlackli
 // variant (checker/oisd.go), so a warmup sending anything else would fill a
 // sibling cache nobody reads.
 func (c *Checker) Collect(ctx context.Context, domain string) (*blacklist.BlacklistData, error) {
-	raw, err := c.provider.Collect(ctx, c.options(domain))
+	raw, err := c.provider.Collect(c.host.Context(ctx), c.options(domain))
 	if err != nil {
 		return nil, err
 	}

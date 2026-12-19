@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -36,11 +37,14 @@ import (
 	"time"
 
 	sdk "git.happydns.org/checker-sdk-go/checker"
+	sdkresolver "git.happydns.org/checker-sdk-go/checker/resolver"
 	smtpchecker "git.happydns.org/checker-smtp/checker"
 	tlschecker "git.happydns.org/checker-tls/checker"
 	tlscontract "git.happydns.org/checker-tls/contract"
+	"git.happydns.org/netguard"
 	"github.com/miekg/dns"
 
+	"git.happydns.org/happyDeliver/internal/checkerhost"
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/utils"
@@ -103,6 +107,9 @@ type fakeSMTP struct {
 	mu      sync.Mutex
 	asked   []sdk.CheckerOptions
 	targets map[string][]smtpchecker.EndpointProbe
+	// guard and resolvers are those the last call saw in its context.
+	guard     *netguard.Guard
+	resolvers []string
 	// err, when set, is what every call fails with.
 	err error
 	// delay holds each call, for the calls in flight to be counted.
@@ -112,9 +119,10 @@ type fakeSMTP struct {
 
 func (f *fakeSMTP) Key() sdk.ObservationKey { return smtpchecker.ObservationKeySMTP }
 
-func (f *fakeSMTP) Collect(_ context.Context, opts sdk.CheckerOptions) (any, error) {
+func (f *fakeSMTP) Collect(ctx context.Context, opts sdk.CheckerOptions) (any, error) {
 	f.mu.Lock()
 	f.asked = append(f.asked, opts)
+	f.guard, f.resolvers = sdk.GuardFromContext(ctx), sdkresolver.FromContext(ctx).Servers()
 	f.mu.Unlock()
 	n := f.inflight.Add(1)
 	defer f.inflight.Add(-1)
@@ -185,6 +193,39 @@ func testProber(r *fakeResolver, smtp *fakeSMTP) *Prober {
 	p.publicAddr = func(ip net.IP) bool { return ip != nil && !ip.IsPrivate() && !ip.IsLoopback() }
 	p.reachable = func(context.Context, string) bool { return true }
 	return p
+}
+
+// TestProbeRunsCheckersUnderHost checks that the checkers receive the guard
+// and the resolvers of the host, as happyDomain hands them its own.
+func TestProbeRunsCheckersUnderHost(t *testing.T) {
+	guard, err := netguard.New("test", "-test", []string{"10.0.0.0/8"})
+	if err != nil {
+		t.Fatalf("netguard.New() => %v", err)
+	}
+	r := &fakeResolver{
+		mx:    map[string][]*net.MX{"example.com": {{Host: "mx.example.com.", Pref: 10}}},
+		hosts: map[string][]string{"mx.example.com": {"192.0.2.25"}},
+	}
+	smtp := &fakeSMTP{targets: map[string][]smtpchecker.EndpointProbe{
+		"mx.example.com": {healthy("mx.example.com", "192.0.2.25")},
+	}}
+	p := testProber(r, smtp)
+	publicAddr := p.publicAddr
+	p.WithHost(checkerhost.Host{Guard: guard, Resolvers: []string{"192.0.2.53:53"}})
+	if p.publicAddr == nil {
+		t.Fatal("WithHost left no address filter")
+	}
+	// The documentation addresses of the fixtures are not public: keep the
+	// test's own filter.
+	p.publicAddr = publicAddr
+	p.Probe(context.Background(), "example.com")
+
+	if smtp.guard != guard {
+		t.Errorf("checker-smtp ran under guard %p, want the host's %p", smtp.guard, guard)
+	}
+	if !slices.Equal(smtp.resolvers, []string{"192.0.2.53:53"}) {
+		t.Errorf("checker-smtp asked resolvers %q, want the host's 192.0.2.53:53", smtp.resolvers)
+	}
 }
 
 func TestProbeHealthyServers(t *testing.T) {
