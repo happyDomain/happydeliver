@@ -32,15 +32,14 @@ import (
 // What each verdict weighs in the authentication score, as
 // CalculateAuthenticationScore counts it.
 const (
-	authWeightSPF          = 30
-	authWeightDKIM         = 30
-	authWeightDMARC        = 30
-	authWeightBIMI         = 10
-	authWeightSPFHelo      = 5
-	authWeightIPRev        = 7
-	authWeightXGoogleDKIM  = 12
-	authWeightXAlignedFrom = 5
-	authWeightXTLS         = 10
+	authWeightSPF         = 30
+	authWeightDKIM        = 30
+	authWeightDMARC       = 30
+	authWeightBIMI        = 10
+	authWeightSPFHelo     = 5
+	authWeightIPRev       = 7
+	authWeightXGoogleDKIM = 12
+	authWeightXTLS        = 10
 )
 
 // chargedIssues charges what the scoring of a verdict took off, out of the
@@ -106,8 +105,10 @@ func (a *AuthenticationAnalyzer) ReportIssues(results *model.AuthenticationResul
 	if results.XGoogleDkim != nil {
 		issues.XGoogleDkim = chargedIssues(-a.calculateXGoogleDKIMScore(results), authWeightXGoogleDKIM, xGoogleDKIMVerdictIssues(results.XGoogleDkim)...)
 	}
+	// Not scored: the header alignment already weighs the envelope sender,
+	// along with DKIM.
 	if results.XAlignedFrom != nil {
-		issues.XAlignedFrom = chargedIssues(-a.calculateXAlignedFromScore(results), authWeightXAlignedFrom, xAlignedFromVerdictIssues(results.XAlignedFrom)...)
+		issues.XAlignedFrom = chargedIssues(0, 0, xAlignedFromVerdictIssues(results.XAlignedFrom, dns)...)
 	}
 	if results.XTls != nil {
 		issues.XTls = chargedIssues(-a.calculateXTLSScore(results), authWeightXTLS, xTLSVerdictIssues(results.XTls)...)
@@ -404,13 +405,22 @@ func xGoogleDKIMVerdictIssues(google *model.AuthResult) []model.Issue {
 	return nil
 }
 
-func xAlignedFromVerdictIssues(aligned *model.AuthResult) []model.Issue {
+// Authentication-Milter may fail the check even for a subdomain that DMARC
+// aligns, so the issue leaves DMARC to the header alignment, which knows the
+// policy.
+func xAlignedFromVerdictIssues(aligned *model.AuthResult, dns *model.DNSResults) []model.Issue {
 	if aligned.Result != model.AuthResultResultFail {
 		return nil
 	}
-	return []model.Issue{newIssue(model.IssueTypeXAlignedFromFail, model.IssueSeverityLow, utils.Deref(aligned.Domain),
-		"The receiver found the envelope sender and the From address in different domains.",
-		"Send with a Return-Path on the From domain or one of its subdomains.")}
+	from, rp := dns.FromDomain, utils.Deref(dns.RpDomain)
+	if from == "" || rp == "" {
+		return []model.Issue{newIssue(model.IssueTypeXAlignedFromFail, model.IssueSeverityInfo, utils.Deref(aligned.Domain),
+			"The receiver found the envelope sender (Return-Path) and the From address in different domains: bounces go to the envelope domain rather than yours.",
+			"Set up a custom bounce (MAIL FROM) domain with your email provider, under your From domain.")}
+	}
+	return []model.Issue{newIssue(model.IssueTypeXAlignedFromFail, model.IssueSeverityInfo, rp,
+		fmt.Sprintf("The envelope sender (Return-Path) is on %s, not on %s: bounces go to that domain rather than yours. The domain alignment tells whether DMARC can still count SPF for it.", rp, from),
+		"")}
 }
 
 func xTLSVerdictIssues(tls *model.AuthResult) []model.Issue {

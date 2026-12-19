@@ -1527,6 +1527,29 @@ func TestAlignmentScoreFollowsDMARCModes(t *testing.T) {
 		})
 	}
 
+	// The Return-Path advice follows aspf: a subdomain only aligns in relaxed mode.
+	for _, tt := range []struct {
+		aspf, want, notWant string
+	}{
+		{"relaxed", "bounce.example.com", "aspf=s"},
+		{"strict", "example.com itself", "bounce."},
+	} {
+		_, issues := calculateAlignmentScore(alignment, record(tt.aspf, "relaxed"))
+		found := false
+		for _, issue := range issues {
+			if issue.Type != model.IssueTypeReturnPathMisaligned {
+				continue
+			}
+			found = true
+			if advice := utils.Deref(issue.Advice); !strings.Contains(advice, tt.want) || strings.Contains(advice, tt.notWant) {
+				t.Errorf("aspf=%s: advice = %q, want %q and not %q", tt.aspf, advice, tt.want, tt.notWant)
+			}
+		}
+		if !found {
+			t.Errorf("aspf=%s: issues = %v, want return_path_misaligned", tt.aspf, issueTypes(issues))
+		}
+	}
+
 	// Strict SPF with the same Return-Path domain: aligned, while a DKIM
 	// signature of a subdomain only counts as long as adkim is relaxed.
 	sameRP := *alignment

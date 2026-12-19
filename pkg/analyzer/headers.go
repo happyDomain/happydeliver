@@ -567,6 +567,17 @@ type alignedIdentity struct {
 	tag string
 }
 
+// returnPathAdvice says where to put the Return-Path for SPF to align: under
+// the organizational domain, or on the From domain itself when the DMARC
+// policy asks for strict SPF alignment.
+func returnPathAdvice(rp alignedIdentity, from, fromOrg string) string {
+	where := fmt.Sprintf("a subdomain of %s, such as bounce.%s", fromOrg, from)
+	if rp.strict {
+		where = fmt.Sprintf("%s itself, as your DMARC policy sets aspf=s and a subdomain would not align", from)
+	}
+	return fmt.Sprintf("Set up a custom bounce (MAIL FROM) domain with your email provider on %s: SPF then counts toward DMARC too, so that it does not rest on DKIM alone, and the bounces come back to you.", where)
+}
+
 // counts tells whether DMARC accepts the identity as aligned.
 func (i alignedIdentity) counts() bool {
 	return i.relation == "same" || (i.relation == "organizational" && !i.strict)
@@ -672,7 +683,7 @@ func calculateAlignmentScore(alignment *model.DomainAlignment, dmarc *model.DMAR
 	if rp != nil && !rpCounts {
 		c.note(newIssue(model.IssueTypeReturnPathMisaligned, model.IssueSeverityInfo, rp.domain,
 			fmt.Sprintf("The Return-Path domain (%s) does not align with %s: SPF does not count toward DMARC, which rests on DKIM alone.%s", rp.domain, from, strictNote(*rp)),
-			fmt.Sprintf("Use a Return-Path on a subdomain of %s; providers call it a custom bounce or MAIL FROM domain.", fromOrg)))
+			returnPathAdvice(*rp, from, fromOrg)))
 	}
 	if len(dkim) > 0 && !dkimCounts {
 		c.note(newIssue(model.IssueTypeDkimMisaligned, model.IssueSeverityInfo, strings.Join(dkimDomains, ", "),

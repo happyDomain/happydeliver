@@ -236,9 +236,6 @@ func (a *AuthenticationAnalyzer) CalculateAuthenticationScore(results *model.Aut
 	// Penalty-only: X-Google-DKIM (up to -12 points on failure)
 	score += 12 * a.calculateXGoogleDKIMScore(results) / 100
 
-	// Penalty-only: X-Aligned-From (up to -5 points on failure)
-	score += 5 * a.calculateXAlignedFromScore(results) / 100
-
 	// Penalty-only: X-TLS / transport encryption (-10 points when not encrypted)
 	score += 10 * a.calculateXTLSScore(results) / 100
 

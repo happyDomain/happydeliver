@@ -237,6 +237,8 @@ const verdictMeanings: Record<VerdictMechanism, Record<string, string>> = {
         orgdomain_pass:
             "The envelope sender and the From address share the same organizational domain.",
         fail: "The envelope sender and the From address are in different domains.",
+        permerror:
+            "The addresses could not be compared: the envelope sender is empty, or the From header holds several domains.",
     },
     bimi: {
         pass: "The record and the logo are valid: the receiver may show the logo.",

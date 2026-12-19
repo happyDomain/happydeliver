@@ -22,6 +22,7 @@
 package analyzer
 
 import (
+	"strings"
 	"testing"
 
 	"git.happydns.org/happyDeliver/internal/model"
@@ -183,7 +184,7 @@ func TestAuthenticationIssuesOfEachVerdict(t *testing.T) {
 		penalty int // -1: not checked
 	}{
 		{"spf_helo fail", model.AuthenticationResults{Spf: verdict("pass"), SpfHelo: verdict("fail")}, func(i *model.AuthenticationIssues) *[]model.Issue { return i.SpfHelo }, model.IssueTypeSpfHeloFail, 5},
-		{"x_aligned_from fail", model.AuthenticationResults{Spf: verdict("pass"), XAlignedFrom: verdict("fail")}, func(i *model.AuthenticationIssues) *[]model.Issue { return i.XAlignedFrom }, model.IssueTypeXAlignedFromFail, 5},
+		{"x_aligned_from fail", model.AuthenticationResults{Spf: verdict("pass"), XAlignedFrom: verdict("fail")}, func(i *model.AuthenticationIssues) *[]model.Issue { return i.XAlignedFrom }, model.IssueTypeXAlignedFromFail, 0},
 		{"iprev fail", model.AuthenticationResults{Spf: verdict("pass"), Iprev: &model.IPRevResult{Result: model.IPRevResultResultFail, Ip: utils.PtrTo("192.0.2.1")}}, func(i *model.AuthenticationIssues) *[]model.Issue { return i.Iprev }, model.IssueTypeIprevFail, 7},
 		{"dmarc permerror", model.AuthenticationResults{Dmarc: verdict("permerror")}, func(i *model.AuthenticationIssues) *[]model.Issue { return i.Dmarc }, model.IssueTypeDmarcPermerror, -1},
 		{"dmarc temperror", model.AuthenticationResults{Dmarc: verdict("temperror")}, func(i *model.AuthenticationIssues) *[]model.Issue { return i.Dmarc }, model.IssueTypeDmarcTemperror, -1},
@@ -195,5 +196,26 @@ func TestAuthenticationIssuesOfEachVerdict(t *testing.T) {
 		if issues == nil || len(*issues) != 1 || (*issues)[0].Type != tt.typ || (tt.penalty >= 0 && *(*issues)[0].Penalty != tt.penalty) {
 			t.Errorf("%s: issues = %v, want one %s costing %d", tt.name, issues, tt.typ, tt.penalty)
 		}
+	}
+}
+
+func TestXAlignedFromIssueNamesTheDomains(t *testing.T) {
+	dns := &model.DNSResults{FromDomain: "news.example.com", RpDomain: utils.PtrTo("bounces.example.net")}
+	issues := xAlignedFromVerdictIssues(verdict("fail"), dns)
+	if len(issues) != 1 {
+		t.Fatalf("issues = %v, want one", issues)
+	}
+	issue := issues[0]
+	if issue.Severity != model.IssueSeverityInfo || utils.Deref(issue.Location) != "bounces.example.net" {
+		t.Errorf("issue = %+v, want an info issue located on the Return-Path domain", issue)
+	}
+	for _, want := range []string{"bounces.example.net", "news.example.com"} {
+		if !strings.Contains(issue.Message, want) {
+			t.Errorf("message %q does not name %s", issue.Message, want)
+		}
+	}
+
+	if issues := xAlignedFromVerdictIssues(verdict("pass"), &model.DNSResults{}); issues != nil {
+		t.Errorf("pass: issues = %v, want none", issues)
 	}
 }

@@ -38,21 +38,3 @@ func (a *AuthenticationAnalyzer) parseXAlignedFromResult(method authresults.Meth
 		Details: utils.PtrTo(methodDetails(method)),
 	}
 }
-
-func (a *AuthenticationAnalyzer) calculateXAlignedFromScore(results *model.AuthenticationResults) (score int) {
-	if results.XAlignedFrom != nil {
-		switch results.XAlignedFrom.Result {
-		case model.AuthResultResultPass:
-			// pass: no impact
-			return 0
-		case model.AuthResultResultFail:
-			// fail: negative contribution
-			return -100
-		default:
-			// neutral, none, etc.: no impact
-			return 0
-		}
-	}
-
-	return 0
-}
