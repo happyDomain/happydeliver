@@ -1657,7 +1657,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Issue'
-          description: About the BIMI record of the From domain. Never charged, the DNS score does not count BIMI.
+          description: About the BIMI record of the From domain.
         spf:
           type: array
           items:
