@@ -1,0 +1,111 @@
+--- a/lib/Mail/Milter/Authentication/Handler/XGoogleDKIM.pm
++++ b/lib/Mail/Milter/Authentication/Handler/XGoogleDKIM.pm
+@@ -55,12 +55,9 @@
+     }
+     push @{$self->{'headers'}} , $dkim_chunk;
+ 
+-    # Add Google signatures to the mix.
+-    # Is this wise?
+-    if ( $header eq 'X-Google-DKIM-Signature' ) {
+-        my $x_dkim_chunk = 'DKIM-Signature: ' . $value . $EOL;
+-        $x_dkim_chunk =~ s/\015?\012/$EOL/g;
+-        push @{$self->{'headers'}} , $x_dkim_chunk;
++    # The verifier picks up X-Google-DKIM-Signature by itself, see
++    # Mail::Milter::Authentication::Handler::XGoogleDKIM::Verifier below.
++    if ( lc($header) eq 'x-google-dkim-signature' ) {
+         $self->{'has_dkim'} = 1;
+         my ($domain) = $value =~ /d=([^;]*);/;
+         my ($selector) = $value =~ /s=([^;]*);/;
+@@ -98,7 +95,7 @@
+ 
+         my $dkim;
+         eval {
+-            $dkim = Mail::DKIM::Verifier->new();
++            $dkim = Mail::Milter::Authentication::Handler::XGoogleDKIM::Verifier->new();
+             my $resolver = $self->get_object('resolver');
+             Mail::DKIM::DNS::resolver($resolver);
+             $self->set_object('xgdkim', $dkim, 1);
+@@ -196,7 +193,7 @@
+                 $self->add_auth_header( $header );
+             }
+         }
+-        foreach my $signature ( $dkim->signatures() ) {
++        foreach my $signature ( $dkim->xgoogle_signatures() ) {
+ 
+             my $otype = ref $signature;
+             my $type =
+@@ -300,6 +297,74 @@
+     }
+ }
+ 
++# A signature whose header field is named X-Google-DKIM-Signature. The name
++# is part of what the signature covers, and Mail::DKIM re-parses signatures
++# (clone) with the class prefix, so it has to be the class default.
++package Mail::Milter::Authentication::Handler::XGoogleDKIM::Signature;
++use strict;
++use warnings;
++use parent -norequire, 'Mail::DKIM::Signature';
++
++sub DEFAULT_PREFIX {
++    return 'X-Google-DKIM-Signature:';
++}
++
++# Verifies X-Google-DKIM-Signature header fields in place of DKIM-Signature.
++# Google used to compute the signature as though its header field were named
++# DKIM-Signature, and with newer keys (s=20260707) computes it over the real
++# name X-Google-DKIM-Signature. Each header field is therefore checked both
++# ways, and only the better of the two is reported.
++package Mail::Milter::Authentication::Handler::XGoogleDKIM::Verifier;
++use strict;
++use warnings;
++use parent -norequire, 'Mail::DKIM::Verifier';
++
++sub handle_header {
++    my $self = shift;
++    my ( $field_name, $contents, $line ) = @_;
++
++    $self->SUPER::handle_header( $field_name, $contents, $line );
++    return if ( lc($field_name) ne 'x-google-dkim-signature' );
++
++    my $group = ++$self->{'xgoogle_groups'};
++    foreach my $class ( 'Mail::Milter::Authentication::Handler::XGoogleDKIM::Signature', 'Mail::DKIM::Signature' ) {
++        eval {
++            local $SIG{__DIE__};
++            my $signature = $class->parse( $contents );
++            $signature->{'xgoogle_group'} = $group;
++            $self->add_signature( $signature );
++            1;
++        } || do {
++            chomp( my $error = $@ );
++            $self->{'signature_reject_reason'} = $error;
++        };
++    }
++}
++
++# The signatures to report: one per X-Google-DKIM-Signature header field, the
++# variant that passed if any did, else the one over the real header name.
++sub xgoogle_signatures {
++    my ($self) = @_;
++    my @signatures;
++    my %index;
++    foreach my $signature ( $self->signatures() ) {
++        my $group = $signature->{'xgoogle_group'};
++        if ( !defined $group ) {
++            push @signatures, $signature;
++        }
++        elsif ( !exists $index{$group} ) {
++            $index{$group} = scalar @signatures;
++            push @signatures, $signature;
++        }
++        elsif ( ( $signature->result() // q{} ) eq 'pass' && ( $signatures[ $index{$group} ]->result() // q{} ) ne 'pass' ) {
++            $signatures[ $index{$group} ] = $signature;
++        }
++    }
++    return @signatures;
++}
++
++package Mail::Milter::Authentication::Handler::XGoogleDKIM;
++
+ 1;
+ 
+ __END__

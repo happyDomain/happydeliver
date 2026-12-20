@@ -90,6 +90,13 @@ RUN cpanm --notest "Mail::SPF~== ${MAIL_SPF_VERSION}" && \
     cpanm --notest "Mail::DMARC~== ${MAIL_DMARC_VERSION}" && \
     cpanm --notest "Mail::Milter::Authentication~== ${AUTHENTICATION_MILTER_VERSION}";
 
+# Google now computes X-Google-DKIM-Signature over the header's real name, not
+# as though it were a DKIM-Signature: verify both ways. Not fixed upstream yet.
+COPY docker/authentication_milter/xgoogledkim-header-name.patch /tmp/
+RUN patch "$(find /usr/local -path '*/Mail/Milter/Authentication/Handler/XGoogleDKIM.pm')" /tmp/xgoogledkim-header-name.patch && \
+    perl -c "$(find /usr/local -path '*/Mail/Milter/Authentication/Handler/XGoogleDKIM.pm')" && \
+    rm /tmp/xgoogledkim-header-name.patch
+
 # renovate: datasource=custom.savannah-spamass-milter depName=spamass-milter versioning=loose
 ARG SPAMASS_MILT_VERSION=0.4.0
 # download.savannah.nongnu.org returns sporadic 502s, use the mirror instead.
