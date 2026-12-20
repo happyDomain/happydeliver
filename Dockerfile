@@ -74,6 +74,10 @@ RUN apk add --no-cache \
     && \
     ln -s /usr/bin/ld /bin/ld
 
+# renovate: datasource=cpan depName=Mail::SPF
+ARG MAIL_SPF_VERSION=3.20261105
+# renovate: datasource=cpan depName=Mail::DKIM
+ARG MAIL_DKIM_VERSION=1.20261116
 # PINNED: >=1.20260612 recurses unboundedly with the milter's Resolver (OOM, no
 # mail authenticated). Unpin once fastmail/authentication_milter#180 is released.
 # renovate: datasource=cpan depName=Mail::DMARC
@@ -81,8 +85,8 @@ ARG MAIL_DMARC_VERSION=1.20260306
 # renovate: datasource=cpan depName=Mail::Milter::Authentication
 ARG AUTHENTICATION_MILTER_VERSION=4.20261122
 
-RUN cpanm --notest Mail::SPF && \
-    cpanm --notest Mail::DKIM && \
+RUN cpanm --notest "Mail::SPF~== ${MAIL_SPF_VERSION}" && \
+    cpanm --notest "Mail::DKIM~== ${MAIL_DKIM_VERSION}" && \
     cpanm --notest "Mail::DMARC~== ${MAIL_DMARC_VERSION}" && \
     cpanm --notest "Mail::Milter::Authentication~== ${AUTHENTICATION_MILTER_VERSION}";
 
