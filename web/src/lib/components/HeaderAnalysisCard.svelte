@@ -185,6 +185,8 @@
         name: string;
         check: HeaderCheck;
         issues: Issue[];
+        /** Its issues but the notes (severity info), which leave the header well-formed. */
+        flagged: Issue[];
     }
 
     const headerGroups = $derived(
@@ -193,9 +195,14 @@
                 const rows: HeaderRow[] = Object.entries(headerAnalysis.headers ?? {})
                     .filter(([, check]) => (check.importance ?? "optional") === group.importance)
                     .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
-                    .map(([name, check]) => ({ name, check, issues: issuesOf(name) }));
+                    .map(([name, check]) => {
+                        const issues = issuesOf(name);
+                        const flagged = issues.filter((i) => i.severity !== "info");
+                        return { name, check, issues, flagged };
+                    });
                 const present = rows.filter((r) => r.check.present);
-                const flagged = rows.filter((r) => r.issues.length > 0);
+                // A note is shown on its card, but does not put its header up for checking.
+                const flagged = rows.filter((r) => r.flagged.length > 0);
                 const summary =
                     flagged.length > 0
                         ? `${flagged.map((r) => displayName(r.name)).join(", ")} to check`
@@ -210,7 +217,7 @@
                     ...group,
                     rows,
                     summary,
-                    issues: flagged.flatMap((r) => r.issues),
+                    issues: rows.flatMap((r) => r.issues),
                     docs: rows.flatMap((r) => headerDocLinks(r.name)),
                     status: (group.optional && present.length === 0 ? "neutral" : "pass") as
                         "neutral" | "pass",
@@ -437,7 +444,7 @@
                         <div class="card-body">
                             <!-- As they head the message: one line each, its name first -->
                             <ul class="header-lines">
-                                {#each group.rows as { name, check, issues: flagged } (name)}
+                                {#each group.rows as { name, check, issues, flagged } (name)}
                                     {@const tone = flagged.some(
                                         (i) => i.severity === "critical" || i.severity === "high",
                                     )

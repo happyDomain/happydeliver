@@ -26,6 +26,7 @@ import (
 	"net"
 	"net/mail"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -451,7 +452,10 @@ func (h *HeaderAnalyzer) checkHeader(email *mailmsg.Message, headerName string, 
 		}
 	}
 
-	check.Valid = utils.PtrTo(len(issues) == 0)
+	// A note on a well-formed header leaves it valid.
+	check.Valid = utils.PtrTo(!slices.ContainsFunc(issues, func(i model.Issue) bool {
+		return i.Severity != model.IssueSeverityInfo
+	}))
 	return check, issues
 }
 
