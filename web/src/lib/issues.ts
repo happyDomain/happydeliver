@@ -50,6 +50,7 @@ const issueLabels: Record<Issue["type"], string> = {
     scan_skipped: "Not fully scanned",
     missing_header: "Missing required header",
     invalid_message_id: "Malformed Message-ID",
+    message_id_not_fqdn: "Message-ID without a domain",
     reply_without_references: "Reply without a thread",
     reply_to_missing_noreply: "No-reply sender without a Reply-To",
     duplicate_header: "Header appears more than once",

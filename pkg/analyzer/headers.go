@@ -198,6 +198,41 @@ func (h *HeaderAnalyzer) isValidMessageID(messageID string) bool {
 	return len(parts[0]) > 0 && len(parts[1]) > 0
 }
 
+// messageIDShortHost returns the right-hand side of a well-formed Message-ID
+// when it is a bare host name ("groupware", "localhost") rather than a domain.
+// RFC 5322 section 3.6.4 accepts any dot-atom there but recommends a domain
+// identifier, which is what guarantees the identifier is unique beyond the
+// generating host. A domain literal ("[192.0.2.1]") is left alone. Empty
+// when the right-hand side is a domain.
+func messageIDShortHost(messageID string) string {
+	id := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(messageID), "<"), ">")
+	at := strings.LastIndex(id, "@")
+	if at < 0 {
+		return ""
+	}
+	host := strings.TrimSuffix(id[at+1:], ".")
+	if strings.HasPrefix(host, "[") {
+		return ""
+	}
+	if !strings.Contains(host, ".") || strings.HasSuffix(strings.ToLower(host), ".localdomain") {
+		return host
+	}
+	return ""
+}
+
+// corroborateMessageIDHost names rspamd's MID_RHS_NOT_FQDN on the issue
+// explaining it, so a reader of the filter's verdict is sent to the
+// Message-ID line of the header analysis.
+func corroborateMessageIDHost(headers *model.HeaderAnalysis, rspamd *model.RspamdResult) {
+	raised := raisedRules(nil, rspamd, "MID_RHS_NOT_FQDN")
+	if len(raised) == 0 || headers == nil || headers.Issues == nil {
+		return
+	}
+	if issue := findIssue(headers.Issues.Headers, model.IssueTypeMessageIdNotFqdn); issue != nil {
+		issue.Corroborate(raised...)
+	}
+}
+
 // parseEmailDate attempts to parse an email date string using common email date formats
 // Returns the parsed time and an error if parsing fails
 func (h *HeaderAnalyzer) parseEmailDate(dateStr string) (time.Time, error) {
@@ -416,6 +451,10 @@ func (h *HeaderAnalyzer) checkHeader(email *mailmsg.Message, headerName string, 
 			report(model.IssueTypeInvalidMessageId, model.IssueSeverityMedium,
 				"Message-ID format is invalid",
 				"Use proper Message-ID format: <unique-id@domain.com>")
+		} else if host := messageIDShortHost(value); host != "" {
+			report(model.IssueTypeMessageIdNotFqdn, model.IssueSeverityInfo,
+				fmt.Sprintf("The Message-ID ends in %q, a short host name rather than a domain. RFC 5322 allows it but recommends a domain, which keeps the identifier unique across all senders; some filters score its absence.", host),
+				"Have the server that composes the message name itself by its fully qualified domain name (for instance mail.example.com), so the Message-ID ends in a domain you own.")
 		}
 		if n := len(email.Header["Message-Id"]); n > 1 {
 			report(model.IssueTypeDuplicateHeader, model.IssueSeverityMedium,

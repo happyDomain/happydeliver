@@ -437,6 +437,10 @@ func (r *ReportGenerator) GenerateReport(testID uuid.UUID, results *AnalysisResu
 	// Add headers results
 	report.HeaderAnalysis = results.Headers
 
+	// Point rspamd's Message-ID rule at the issue explaining it, once the
+	// header score has listed its issues.
+	corroborateMessageIDHost(results.Headers, results.Rspamd)
+
 	// Add blacklist checks as a map of IP -> array of BlacklistCheck
 	if results.RBL != nil && len(results.RBL.Checks) > 0 {
 		report.Blacklists = &results.RBL.Checks

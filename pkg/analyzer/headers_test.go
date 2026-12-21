@@ -2038,3 +2038,58 @@ func TestCalculateHeaderScoreNoReplyWithoutReplyTo(t *testing.T) {
 		t.Errorf("missing Reply-To lowers the grade from %c to %c", withGrade, withoutGrade)
 	}
 }
+
+// A Message-ID ending in a bare host name is well-formed but noted, at no cost.
+func TestCheckHeaderMessageIDShortHost(t *testing.T) {
+	analyzer := NewHeaderAnalyzer()
+	tests := []struct {
+		messageID string
+		noted     bool
+	}{
+		{"<kcis.07DD6BB414B3423CBC4D@groupware>", true},
+		{"<abc@localhost>", true},
+		{"<abc@localhost.localdomain>", true},
+		{"<abc@mail.example.com>", false},
+		{"<abc@mail.example.com.>", false},
+		{"<abc@[192.0.2.1]>", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.messageID, func(t *testing.T) {
+			email := &mailmsg.Message{Header: mail.Header{"Message-Id": {tt.messageID}}}
+			check, issues := analyzer.checkHeader(email, "Message-ID", "required")
+			if check.Valid == nil || !*check.Valid {
+				t.Errorf("Valid = %v, want true", check.Valid)
+			}
+			noted := len(issues) == 1 && issues[0].Type == model.IssueTypeMessageIdNotFqdn && issues[0].Severity == model.IssueSeverityInfo
+			if noted != tt.noted || (!tt.noted && len(issues) != 0) {
+				t.Errorf("issues = %v, want noted=%v", issueTypes(issues), tt.noted)
+			}
+		})
+	}
+}
+
+func TestCorroborateMessageIDHost(t *testing.T) {
+	headers := func() *model.HeaderAnalysis {
+		return &model.HeaderAnalysis{Issues: &model.HeaderIssues{Headers: &[]model.Issue{
+			{Type: model.IssueTypeMissingHeader},
+			{Type: model.IssueTypeMessageIdNotFqdn},
+		}}}
+	}
+
+	h := headers()
+	corroborateMessageIDHost(h, &model.RspamdResult{Symbols: map[string]model.SpamTestDetail{"MID_RHS_NOT_FQDN": {}}})
+	issues := *h.Issues.Headers
+	if got := issues[1].CorroboratedBy; got == nil || fmt.Sprint(*got) != "[MID_RHS_NOT_FQDN]" {
+		t.Errorf("CorroboratedBy = %v, want [MID_RHS_NOT_FQDN]", got)
+	}
+	if issues[0].CorroboratedBy != nil {
+		t.Error("other header issues should be left alone")
+	}
+
+	h = headers()
+	corroborateMessageIDHost(h, &model.RspamdResult{Symbols: map[string]model.SpamTestDetail{}})
+	if (*h.Issues.Headers)[1].CorroboratedBy != nil {
+		t.Error("nothing to name when rspamd did not raise the symbol")
+	}
+	corroborateMessageIDHost(nil, nil)
+}

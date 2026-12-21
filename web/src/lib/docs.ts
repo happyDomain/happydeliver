@@ -195,6 +195,7 @@ const issueDocs: Partial<Record<string, DocLink[]>> = {
     broken_html: [docs.canIEmail],
     homograph_url: [docs.confusables],
     invalid_message_id: [docs.messageId],
+    message_id_not_fqdn: [docs.messageId],
     reply_without_references: [docs.messageId],
     reply_to_missing_noreply: [docs.originator, docs.outlookSenders],
     domain_misaligned: [docs.dmarcAlignment],
