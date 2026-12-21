@@ -81,7 +81,18 @@ func IsHostname(name string) bool {
 	lower := strings.ToLower(name)
 	// The profile converts U-labels, so a name that changes was not ASCII.
 	ascii, err := hostnameProfile.ToASCII(lower)
-	return err == nil && ascii == lower
+	if err != nil || ascii != lower {
+		return false
+	}
+	// x/net/idna only rejects the other ASCII characters with the Unicode 17
+	// tables it uses from Go 1.27 on: built with an older Go, the profile lets
+	// "_dmarc.example.com" or "mail.example.com:25" through.
+	for _, c := range ascii {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 // Normalize puts a hostname in comparable form: lowercased, trimmed, and

@@ -181,6 +181,7 @@ func TestIsHostname(t *testing.T) {
 		".example.com":                   false,
 		"_dmarc.example.com":             false,
 		"exa mple.com":                   false,
+		"mail.example.com:25":            false,
 		"<script>":                       false,
 		`"example.com`:                   false,
 		"éxample.com":                    false,
