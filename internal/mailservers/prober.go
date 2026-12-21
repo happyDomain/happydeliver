@@ -31,6 +31,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"strings"
@@ -155,7 +156,8 @@ type target struct {
 	server *model.MailServer
 	host   string
 	addrs  map[string]*model.MailServerEndpoint
-	safe   bool
+	// safe is set on a host with an address the probes may connect to.
+	safe bool
 	// limited is set on a host left out by the limits on what one probe
 	// may connect to: the domain is not to blame for it.
 	limited bool
@@ -351,24 +353,18 @@ func (p *Prober) discover(ctx context.Context, domain string, result *model.Mail
 			continue
 		}
 
-		t.safe = true
+		// checker-smtp connects under the guard publicAddr reads: it
+		// refuses the addresses refused here, so a host with some of them
+		// still has its others probed.
 		for _, a := range addrs {
 			ip := net.ParseIP(a)
 			ep := model.MailServerEndpoint{Ip: a, Ipv6: utils.PtrTo(ip != nil && ip.To4() == nil)}
-			if !p.publicAddr(ip) {
+			if p.publicAddr(ip) {
+				t.safe = true
+			} else {
 				ep.SkipReason = utils.PtrTo("Not routable on the Internet: no sender can reach it, and this instance does not connect to it.")
-				t.safe = false
 			}
 			srv.Endpoints = append(srv.Endpoints, ep)
-		}
-		if !t.safe {
-			// checker-smtp resolves the host again and connects to all its
-			// addresses: a host with any private one is not handed to it.
-			for j := range srv.Endpoints {
-				if srv.Endpoints[j].SkipReason == nil {
-					srv.Endpoints[j].SkipReason = utils.PtrTo(notProbed + "the host also resolves to addresses not routable on the Internet.")
-				}
-			}
 		}
 		for j := range srv.Endpoints {
 			t.addrs[canonicalIP(srv.Endpoints[j].Ip)] = &srv.Endpoints[j]
@@ -413,6 +409,12 @@ func (p *Prober) probeTarget(ctx context.Context, domain string, t *target) stri
 		"test_postmaster":  true,
 		"test_open_relay":  false,
 	}
+	// Hand checker-smtp the addresses discover vetted, so it does not
+	// resolve the host again and probe addresses nobody checked. Versions
+	// that ignore the option resolve on their own: the match below covers
+	// that case.
+	addrs := slices.Sorted(maps.Keys(t.addrs))
+	opts["mx_addresses"] = map[string][]string{t.host: addrs}
 	if p.opts.HeloName != "" {
 		opts["helo_name"] = p.opts.HeloName
 	}
@@ -434,6 +436,7 @@ func (p *Prober) probeTarget(ctx context.Context, domain string, t *target) stri
 		return reason
 	}
 
+	matched := false
 	for _, probe := range data.Endpoints {
 		// An address checker-smtp found that discover did not, the host
 		// having changed its records in between, is not reported: it was
@@ -443,6 +446,20 @@ func (p *Prober) probeTarget(ctx context.Context, domain string, t *target) stri
 			continue
 		}
 		fillEndpoint(ep, probe)
+		matched = true
+	}
+	if !matched && len(data.Endpoints) > 0 {
+		// The host answered other addresses to checker-smtp than to
+		// discover, as hosts that rotate their records do: the servers
+		// were reached, only not at the addresses vetted. That is no
+		// failure of the domain.
+		reason := fmt.Sprintf("%s resolved to other addresses when probed than when looked up", t.host)
+		for _, ep := range t.addrs {
+			if ep.SkipReason == nil {
+				ep.Error = utils.PtrTo(reason)
+			}
+		}
+		return reason
 	}
 	return ""
 }

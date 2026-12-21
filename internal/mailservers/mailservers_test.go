@@ -259,30 +259,37 @@ func TestProbeRefusesPrivateAddresses(t *testing.T) {
 		mx: map[string][]*net.MX{"example.com": {
 			{Host: "mx1.example.com.", Pref: 10},
 			{Host: "mx2.example.com.", Pref: 20},
+			{Host: "mx3.example.com.", Pref: 30},
 		}},
 		hosts: map[string][]string{
 			"mx1.example.com": {"192.0.2.25"},
 			"mx2.example.com": {"192.0.2.26", "10.0.0.26"},
+			"mx3.example.com": {"10.0.0.27"},
 		},
 	}
 	smtp := &fakeSMTP{targets: map[string][]smtpchecker.EndpointProbe{
 		// checker-smtp finding an address discover did not vet is ignored
 		"mx1.example.com": {healthy("mx1.example.com", "192.0.2.25"), healthy("mx1.example.com", "127.0.0.1")},
+		// A private address checker-smtp would have connected to is
+		// not reported as probed either.
+		"mx2.example.com": {healthy("mx2.example.com", "192.0.2.26"), healthy("mx2.example.com", "10.0.0.26")},
 	}}
 	result := testProber(r, smtp).Probe(context.Background(), "example.com")
 
 	for _, opts := range smtp.asked {
-		if strings.Contains(string(opts["service"].(json.RawMessage)), "mx2") {
-			t.Error("a host resolving to a private address was handed to checker-smtp")
+		if strings.Contains(string(opts["service"].(json.RawMessage)), "mx3") {
+			t.Error("a host with no public address was handed to checker-smtp")
 		}
 	}
 	servers := *result.Servers
 	if len(servers[0].Endpoints) != 1 {
 		t.Errorf("mx1 endpoints = %+v, want the vetted address only", servers[0].Endpoints)
 	}
+	// A host with a private address still has its public ones probed.
 	for _, ep := range servers[1].Endpoints {
-		if ep.Probed || ep.SkipReason == nil {
-			t.Errorf("mx2 endpoint %+v, want skipped", ep)
+		public := ep.Ip == "192.0.2.26"
+		if ep.Probed != public || (ep.SkipReason == nil) != public {
+			t.Errorf("mx2 endpoint %+v, want probed only at its public address", ep)
 		}
 	}
 	if issue := findIssue(deref(result.Issues), model.IssueTypeSmtpProbeSkipped); issue == nil {
@@ -934,5 +941,46 @@ func TestProbeLimitsAddressesPerHost(t *testing.T) {
 	}
 	if result.Status != model.MailServersResultStatusInconclusive || result.Score != nil {
 		t.Errorf("status = %s, score = %v, want inconclusive and unscored", result.Status, result.Score)
+	}
+}
+
+// TestProbePassesVettedAddresses checks that checker-smtp is told the
+// addresses discover vetted, for it not to resolve the host again.
+func TestProbePassesVettedAddresses(t *testing.T) {
+	r := &fakeResolver{
+		mx:    map[string][]*net.MX{"example.com": {{Host: "mx.example.com.", Pref: 10}}},
+		hosts: map[string][]string{"mx.example.com": {"192.0.2.26", "2001:db8::25", "10.0.0.25", "192.0.2.25"}},
+	}
+	smtp := &fakeSMTP{targets: map[string][]smtpchecker.EndpointProbe{"mx.example.com": {healthy("mx.example.com", "192.0.2.25")}}}
+	testProber(r, smtp).Probe(context.Background(), "example.com")
+	if len(smtp.asked) != 1 {
+		t.Fatalf("checker-smtp asked %d times, want 1", len(smtp.asked))
+	}
+	// The private address too: the guard of checker-smtp refuses it.
+	got, _ := smtp.asked[0]["mx_addresses"].(map[string][]string)
+	want := []string{"10.0.0.25", "192.0.2.25", "192.0.2.26", "2001:db8::25"}
+	if !slices.Equal(got["mx.example.com"], want) {
+		t.Errorf("mx_addresses = %v, want mx.example.com: %v", got, want)
+	}
+}
+
+// TestProbeInconclusiveWhenAddressesRotate checks that a host answering
+// checker-smtp other addresses than discover, as hosts rotating their
+// records do, is not charged as unreachable.
+func TestProbeInconclusiveWhenAddressesRotate(t *testing.T) {
+	r := &fakeResolver{
+		mx:    map[string][]*net.MX{"example.com": {{Host: "mx.example.com.", Pref: 10}}},
+		hosts: map[string][]string{"mx.example.com": {"192.0.2.25"}},
+	}
+	smtp := &fakeSMTP{targets: map[string][]smtpchecker.EndpointProbe{"mx.example.com": {healthy("mx.example.com", "192.0.2.99")}}}
+	result := testProber(r, smtp).Probe(context.Background(), "example.com")
+	if result.Status != model.MailServersResultStatusInconclusive || result.Score != nil {
+		t.Fatalf("status = %s, score = %v, want inconclusive and unscored", result.Status, result.Score)
+	}
+	if !strings.Contains(utils.Deref(result.Error), "other addresses") {
+		t.Errorf("error = %q, want the rotation named", utils.Deref(result.Error))
+	}
+	if findIssue(deref(result.Issues), model.IssueTypeSmtpUnreachable) != nil {
+		t.Errorf("issues = %v, want no smtp_unreachable", issueTypes(deref(result.Issues)))
 	}
 }
