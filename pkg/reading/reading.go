@@ -33,7 +33,6 @@ package reading
 import (
 	"context"
 	"log"
-	"slices"
 
 	"git.happydns.org/happyDeliver/internal/model"
 )
@@ -347,14 +346,7 @@ func Evaluate[In any](ctx context.Context, checks []Check[In], in In) (evaluatio
 				continue
 			}
 
-			corroborated := []string{}
-			if existing := kept[at].finding.CorroboratedBy; existing != nil {
-				corroborated = *existing
-			}
-			if !slices.Contains(corroborated, o.source) {
-				corroborated = append(corroborated, o.source)
-			}
-			kept[at].finding.CorroboratedBy = &corroborated
+			kept[at].finding.Corroborate(o.source)
 			continue
 		}
 

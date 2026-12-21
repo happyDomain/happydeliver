@@ -420,15 +420,8 @@ func corroborate(evaluation *reading.Evaluation, symbols []rspamdSymbol) (leftov
 		}
 
 		issue := &evaluation.Findings[at].Issue
-		corroborated := []string{}
-		if issue.CorroboratedBy != nil {
-			corroborated = *issue.CorroboratedBy
-		}
-		if !slices.Contains(corroborated, s.Symbol) {
-			corroborated = append(corroborated, s.Symbol)
-		}
-		issue.CorroboratedBy = &corroborated
-		evaluation.Issues[at].CorroboratedBy = &corroborated
+		issue.Corroborate(s.Symbol)
+		evaluation.Issues[at].CorroboratedBy = issue.CorroboratedBy
 	}
 
 	return leftover
