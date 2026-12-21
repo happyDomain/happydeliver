@@ -68,6 +68,15 @@ func (d *DNSAnalyzer) checkPTRAndForward(ip string) ([]string, []string) {
 	return ptrNames, forwardIPs
 }
 
+// heloLiteralIP returns, in canonical form, the address an address-literal
+// HELO gives ("[192.0.2.1]", "[IPv6:2001:db8::1]"), or "" for any other HELO.
+func heloLiteralIP(helo string) string {
+	if len(helo) < 3 || helo[0] != '[' || helo[len(helo)-1] != ']' {
+		return ""
+	}
+	return parseReceivedAddr(helo[1 : len(helo)-1])
+}
+
 // checkHeloPtrMatch reports whether the announced HELO hostname matches one of
 // the sender's PTR records (case-insensitive, trailing dot ignored, in
 // A-labels: a HELO may be in U-labels, a PTR never is).
@@ -122,6 +131,17 @@ func (d *DNSAnalyzer) calculatePTRScore(results *model.DNSResults, senderIP stri
 		c.deduct(15, newIssue(model.IssueTypeHeloInvalid, model.IssueSeverityLow, helo,
 			fmt.Sprintf("The name the server announced at HELO/EHLO, %q, is not a valid host name. Receivers may reject or penalise the message for it.", helo),
 			"Configure your mail server to announce its fully qualified host name, the one its PTR record names, with no port or other characters."))
+	}
+
+	// An address literal names an address rather than a host: RFC 5321
+	// section 4.1.4 wants it to be the client's own, whatever the PTR says.
+	if results.HeloHostname != nil && senderIP != "" {
+		if ip := heloLiteralIP(*results.HeloHostname); ip != "" && ip != senderIP {
+			helo := *results.HeloHostname
+			c.deduct(15, newIssue(model.IssueTypeHeloLiteralMismatch, model.IssueSeverityLow, helo,
+				fmt.Sprintf("The server announced itself by the address %s, but it connected from %s. RFC 5321 expects an address announced at HELO/EHLO to be the client's own.", helo, senderIP),
+				"Configure your mail server to announce its fully qualified host name, the one its PTR record names."))
+		}
 	}
 
 	if results.PtrRecords == nil || len(*results.PtrRecords) == 0 {

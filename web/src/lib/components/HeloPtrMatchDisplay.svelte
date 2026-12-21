@@ -39,6 +39,13 @@
     const hasPtr = $derived(!!ptrRecords && ptrRecords.length > 0);
 
     const unresolvable = $derived(heloResolved === false);
+
+    // An address literal ([192.0.2.1]) names an address, not a host: the backend compares it
+    // with the sending IP, and says so with an issue when they differ.
+    const literal = $derived(!!heloHostname && /^\[.+\]$/.test(heloHostname));
+    const literalMismatch = $derived(
+        !!issues?.some((i) => i.type === "helo_literal_mismatch" || i.type === "helo_ptr_mismatch"),
+    );
 </script>
 
 {#if heloHostname}
@@ -47,14 +54,28 @@
         id="dns-helo-ptr"
         title="HELO / PTR Consistency"
         tag="HELO"
-        status={unresolvable ? "fail" : !hasPtr ? "neutral" : isMatch ? "pass" : "warn"}
-        summary={unresolvable
-            ? `${heloHostname} does not resolve`
-            : !hasPtr
-              ? `${heloHostname}, no PTR to compare with`
-              : isMatch
-                ? heloHostname
-                : `${heloHostname} differs from the reverse DNS`}
+        status={literal
+            ? literalMismatch
+                ? "warn"
+                : "pass"
+            : unresolvable
+              ? "fail"
+              : !hasPtr
+                ? "neutral"
+                : isMatch
+                  ? "pass"
+                  : "warn"}
+        summary={literal
+            ? literalMismatch
+                ? `${heloHostname} is not the sending IP`
+                : `${heloHostname}, the sending IP`
+            : unresolvable
+              ? `${heloHostname} does not resolve`
+              : !hasPtr
+                ? `${heloHostname}, no PTR to compare with`
+                : isMatch
+                  ? heloHostname
+                  : `${heloHostname} differs from the reverse DNS`}
         docs={[docs.ehlo, docs.ehloResolvable]}
         {issues}
     >
@@ -78,7 +99,17 @@
                         {/each}
                     </dd>
                 {/if}
-                {#if hasPtr}
+                {#if literal}
+                    <dt>Sending IP</dt>
+                    <dd>
+                        <span class="font-monospace">{senderIp}</span>
+                        {#if literalMismatch}
+                            <span class="small text-body-secondary ms-1">different</span>
+                        {:else}
+                            <span class="small text-success ms-1">same</span>
+                        {/if}
+                    </dd>
+                {:else if hasPtr}
                     <dt>PTR</dt>
                     <dd>
                         {#each ptrRecords! as ptr, i (i)}

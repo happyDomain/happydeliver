@@ -297,7 +297,54 @@ func TestPopulateInboundHopHeloForward(t *testing.T) {
 				(results.HeloResolved != nil && *results.HeloResolved != *tt.wantResolved) {
 				t.Errorf("HeloResolved = %v, want %v", results.HeloResolved, tt.wantResolved)
 			}
+			// An address literal is not compared with the PTR
+			if strings.HasPrefix(tt.helo, "[") && results.HeloPtrMatch != nil {
+				t.Errorf("HeloPtrMatch = %v for an address literal, want none", *results.HeloPtrMatch)
+			}
 		})
+	}
+}
+
+func TestHeloLiteralIP(t *testing.T) {
+	for helo, want := range map[string]string{
+		"[192.0.2.1]":            "192.0.2.1",
+		"[IPv6:2001:DB8:0:0::1]": "2001:db8::1",
+		"[mail.example.com]":     "",
+		"[]":                     "",
+		"192.0.2.1":              "",
+		"mail.example.com":       "",
+	} {
+		if got := heloLiteralIP(helo); got != want {
+			t.Errorf("heloLiteralIP(%q) = %q, want %q", helo, got, want)
+		}
+	}
+}
+
+func TestCalculatePTRScoreHeloLiteral(t *testing.T) {
+	d := NewDNSAnalyzer(0, nil)
+	senderIP := "192.0.2.10"
+	for helo, want := range map[string]bool{
+		"[192.0.2.10]": false,
+		"[192.0.2.99]": true,
+	} {
+		results := &model.DNSResults{
+			PtrRecords:        &[]string{"mail.example.com"},
+			PtrForwardRecords: &[]string{senderIP},
+			HeloHostname:      utils.PtrTo(helo),
+		}
+		_, issues := d.calculatePTRScore(results, senderIP)
+		got := false
+		for _, issue := range issues {
+			switch issue.Type {
+			case model.IssueTypeHeloLiteralMismatch:
+				got = true
+			case model.IssueTypeHeloPtrMismatch, model.IssueTypeHeloInvalid:
+				t.Errorf("%s: unexpected %s", helo, issue.Type)
+			}
+		}
+		if got != want {
+			t.Errorf("%s: helo_literal_mismatch raised = %v, want %v", helo, got, want)
+		}
 	}
 }
 

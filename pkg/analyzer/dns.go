@@ -149,7 +149,9 @@ func (d *DNSAnalyzer) populateInboundHopResults(results *model.DNSResults, inbou
 	} else if inboundHop.From != nil && *inboundHop.From != "" {
 		helo := *inboundHop.From
 		results.HeloHostname = &helo
-		if len(ptrRecords) > 0 {
+		// An address literal is compared with the sending IP instead, by
+		// calculatePTRScore: no PTR names an address.
+		if len(ptrRecords) > 0 && heloLiteralIP(helo) == "" {
 			match := checkHeloPtrMatch(helo, ptrRecords)
 			results.HeloPtrMatch = &match
 
@@ -457,7 +459,7 @@ func (d *DNSAnalyzer) CalculateDNSScore(results *model.DNSResults, senderIP stri
 		ptr := weighIssues(ptrIssues, 20, totalWeight)
 		results.Issues.Ptr = issueList(issuesOfType(*ptr, model.IssueTypePtrMissing, model.IssueTypePtrMultiple))
 		results.Issues.Fcrdns = issueList(issuesOfType(*ptr, model.IssueTypeFcrdnsMismatch))
-		results.Issues.HeloPtr = issueList(issuesOfType(*ptr, model.IssueTypeHeloInvalid, model.IssueTypeHeloPtrMismatch, model.IssueTypeHeloUnresolvable, model.IssueTypeHeloForwardMismatch))
+		results.Issues.HeloPtr = issueList(issuesOfType(*ptr, model.IssueTypeHeloInvalid, model.IssueTypeHeloLiteralMismatch, model.IssueTypeHeloPtrMismatch, model.IssueTypeHeloUnresolvable, model.IssueTypeHeloForwardMismatch))
 	}
 	d.addSectionIssues(results, mxRP, 20, totalWeight)
 	results.Issues.Bimi = optionalIssueList(bimiIssues(results.BimiRecord, results.DmarcRecord, results.FromDomain))

@@ -486,6 +486,7 @@ components:
             - ptr_changed_since_receipt
             - helo_unresolvable
             - helo_forward_mismatch
+            - helo_literal_mismatch
             - domain_disposable
             - domain_free_provider
             - domain_lapsing
