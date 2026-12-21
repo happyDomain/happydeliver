@@ -700,6 +700,12 @@ func TestHeloLookupName(t *testing.T) {
 			helo: "-mail.example.com",
 			want: "",
 		},
+		{
+			// Queried in A-labels
+			name: "U-labels",
+			helo: "Mail.Exämple.de.",
+			want: "mail.xn--exmple-cua.de",
+		},
 	}
 
 	for _, tt := range tests {

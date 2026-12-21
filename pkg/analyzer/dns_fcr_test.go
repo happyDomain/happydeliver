@@ -37,6 +37,7 @@ func TestCheckHeloPtrMatch(t *testing.T) {
 		{"exact match", "mail.example.com", []string{"mail.example.com"}, true},
 		{"case insensitive", "Mail.Example.COM", []string{"mail.example.com"}, true},
 		{"trailing dot ignored", "mail.example.com.", []string{"mail.example.com"}, true},
+		{"U-label HELO, A-label PTR", "mail.exämple.de", []string{"mail.xn--exmple-cua.de."}, true},
 		{"mismatch", "relay.example.org", []string{"mail.example.com"}, false},
 		{"match among several", "smtp.example.com", []string{"mail.example.com", "smtp.example.com"}, true},
 		{"empty helo", "", []string{"mail.example.com"}, false},

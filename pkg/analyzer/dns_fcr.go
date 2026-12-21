@@ -67,14 +67,15 @@ func (d *DNSAnalyzer) checkPTRAndForward(ip string) ([]string, []string) {
 }
 
 // checkHeloPtrMatch reports whether the announced HELO hostname matches one of
-// the sender's PTR records (case-insensitive, trailing dot ignored).
+// the sender's PTR records (case-insensitive, trailing dot ignored, in
+// A-labels: a HELO may be in U-labels, a PTR never is).
 func checkHeloPtrMatch(helo string, ptrRecords []string) bool {
-	helo = domainname.Normalize(helo)
+	helo = domainname.ASCII(helo)
 	if helo == "" {
 		return false
 	}
 	for _, ptr := range ptrRecords {
-		if domainname.Normalize(ptr) == helo {
+		if domainname.ASCII(ptr) == helo {
 			return true
 		}
 	}

@@ -430,7 +430,8 @@ func spfTerms(record string) []string {
 // for any of those would be nonsense, and the announcement being bogus is
 // already reported by the HELO/PTR check.
 func heloLookupName(helo string) string {
-	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(helo)), ".")
+	// In A-labels, the form queried and published
+	name := domainname.ASCII(helo)
 
 	switch {
 	case name == "" || name == "unknown":
@@ -836,14 +837,14 @@ func heloSPFIssues(results *model.DNSResults) (issues []model.Issue) {
 	if helo.Valid {
 		return []model.Issue{}
 	}
-	host := domainname.Normalize(*helo.Domain)
+	host := domainname.ASCII(*helo.Domain)
 
 	sender := results.FromDomain
 	if results.RpDomain != nil && *results.RpDomain != "" {
 		sender = *results.RpDomain
 	}
 	own := false
-	for _, domain := range []string{domainname.Normalize(sender), domainname.Organizational(domainname.Normalize(sender))} {
+	for _, domain := range []string{domainname.ASCII(sender), domainname.Organizational(sender)} {
 		if domain != "" && (host == domain || strings.HasSuffix(host, "."+domain)) {
 			own = true
 		}
