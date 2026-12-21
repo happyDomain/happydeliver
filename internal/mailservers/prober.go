@@ -126,8 +126,12 @@ func NewProber(opts Options, resolver analyzer.DNSResolver, secure analyzer.Secu
 }
 
 // dialSMTP tells whether host accepts TCP connections on port 25.
+//
+// The dialer checks the address it connects to, after resolving host: the
+// check made on the addresses resolved earlier does not hold for a name that
+// resolves differently the second time. It connects under the guard of ctx.
 func dialSMTP(ctx context.Context, host string) bool {
-	var d net.Dialer
+	d := sdk.GuardFromContext(ctx).Dialer(0)
 	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, fmt.Sprint(smtpPort)))
 	if err != nil {
 		return false
