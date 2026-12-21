@@ -1,7 +1,12 @@
 # Postfix master process configuration for happyDeliver
 
 # SMTP service
-smtp      inet  n       -       n       -       -       smtpd
+# At most 2 sessions at once, as many as authentication_milter has children:
+# each child serves one session from connect to quit, so a third session
+# would wait on the milter and, past milter_command_timeout, be accepted
+# without its Authentication-Results. Held back here, it waits for the
+# banner instead, which senders allow minutes for.
+smtp      inet  n       -       n       -       2       smtpd
 
 # TLS session cache and PRNG manager (required for STARTTLS)
 tlsmgr    unix  -       -       n       1000?   1       tlsmgr

@@ -10,9 +10,9 @@
     "authserv_id" : "__HOSTNAME__",
 
     "min_children"           : 2,
-    "max_children"           : 10,
+    "max_children"           : 2,
     "min_spare_children"     : 1,
-    "max_spare_children"     : 3,
+    "max_spare_children"     : 1,
     "max_requests_per_child" : 200,
 
     "connect_timeout" : 30,

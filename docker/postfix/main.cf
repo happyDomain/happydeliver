@@ -32,6 +32,17 @@ anvil_rate_time_unit = 60s
 smtpd_client_message_rate_limit = __MESSAGE_RATE_LIMIT__
 smtpd_client_recipient_rate_limit = __MESSAGE_RATE_LIMIT__
 
+# One session at a time per client: master.cf runs only as many smtpd as
+# authentication_milter has children, so a sender opening many sessions at
+# once would hold them all and make everyone else's test wait behind its
+# batch. Its extra sessions get a 421 and come back from its queue.
+smtpd_client_connection_count_limit = 1
+
+# A client that goes silent (a scanner, most of the time) holds one of those
+# few sessions for this long; senders answer within seconds. It only bounds
+# the waits on the client: the milters run on milter_*_timeout instead.
+smtpd_timeout = 30s
+
 # Transport maps - route test emails to happyDeliver analyzer
 transport_maps = pcre:/etc/postfix/transport_maps
 
