@@ -13,6 +13,7 @@
         type AlignmentIdentity,
         type DomainRelation,
     } from "#lib/authentication.js";
+    import { headerAnchor } from "#lib/issues.js";
     import { docs, headerDocLinks } from "#lib/docs.js";
     import type { SectionStatus } from "#lib/sections.js";
     import CheckCard, { statusTones } from "./CheckCard.svelte";
@@ -42,9 +43,6 @@
         status,
         open = true,
     }: Props = $props();
-
-    /** Anchor of the line of a header, by its name as the analysis keys it. */
-    const headerAnchor = (name: string) => `header-${name.toLowerCase()}`;
 
     // Each issue about a header is shown on its line; one about a header the analysis has no
     // check for, on the section.

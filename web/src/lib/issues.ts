@@ -1,4 +1,9 @@
-import type { AttachmentAnalysis, ContentAnalysis, Issue } from "#lib/api/types.gen.js";
+import type {
+    AttachmentAnalysis,
+    ContentAnalysis,
+    HeaderAnalysis,
+    Issue,
+} from "#lib/api/types.gen.js";
 
 /**
  * Readable name for an issue type.
@@ -367,6 +372,11 @@ export function attachmentAnchor(index?: number): string {
     return index === undefined ? "attachment-details" : `attachment-${index + 1}`;
 }
 
+/** Anchor of a header's line in the header section, by its name. */
+export function headerAnchor(name: string): string {
+    return `header-${name.toLowerCase()}`;
+}
+
 /** Where the advice for a symbol is shown: the anchor, and the section it is in. */
 export interface AdviceAnchor {
     id: string;
@@ -374,17 +384,18 @@ export interface AdviceAnchor {
 }
 
 /**
- * Symbol to the anchor of the check carrying its advice: one of the content section, or the
- * attachment the filter said it of.
+ * Symbol to the anchor of the check carrying its advice: one of the content section, the line
+ * of a header, or the attachment the filter said it of.
  *
  * A symbol reaches the report one of two ways: it raised a finding of its own, or it
- * corroborated one of ours. Either way advice for it sits further down the page, and the
- * symbol table has no way of saying so: a reader seeing ZERO_FONT at +1.00 cannot tell that
- * an explanation of what to do about it is waiting there.
+ * corroborated one of ours. Either way advice for it sits in another section of the page,
+ * above or below, and the symbol table has no way of saying so: a reader seeing ZERO_FONT at
+ * +1.00 cannot tell that an explanation of what to do about it is waiting there.
  */
 export function adviceAnchorsBySymbol(
     content?: ContentAnalysis,
     attachments?: AttachmentAnalysis,
+    headers?: HeaderAnalysis,
 ): Record<string, AdviceAnchor> {
     const anchors: Record<string, AdviceAnchor> = {};
     const note = (issues: Issue[] | undefined, id: string, section: string) => {
@@ -405,6 +416,12 @@ export function adviceAnchorsBySymbol(
     }
     for (const link of content?.links ?? []) inContent(link.issues, contentAnchor("links"));
     for (const image of content?.images ?? []) inContent(image.issues, contentAnchor("images"));
+
+    // Each header issue is shown on the line of its header, when the analysis has one.
+    for (const issue of headers?.issues?.headers ?? []) {
+        if (!issue.location || !headers?.headers?.[issue.location.toLowerCase()]) continue;
+        note([issue], headerAnchor(issue.location), "Header Analysis");
+    }
 
     inAttachments(attachments?.issues, attachmentAnchor());
     (attachments?.attachments ?? []).forEach((attachment, index) =>

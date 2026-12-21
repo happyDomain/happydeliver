@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ContentAnalysis, Issue } from "#lib/api/types.gen.js";
+import type { ContentAnalysis, HeaderAnalysis, Issue } from "#lib/api/types.gen.js";
 import {
     adviceAnchorsBySymbol,
     attachmentAnchor,
@@ -417,5 +417,32 @@ describe("listed", () => {
         expect(listed([])).toBeUndefined();
         expect(listed(undefined)).toBeUndefined();
         expect(listed([issue({})])).toHaveLength(1);
+    });
+});
+
+describe("adviceAnchorsBySymbol on header issues", () => {
+    it("points a symbol corroborating a header issue at the line of its header", () => {
+        const headers = {
+            has_mime_structure: true,
+            headers: { "message-id": { present: true } },
+            issues: {
+                headers: [
+                    issue({
+                        type: "invalid_message_id",
+                        location: "Message-ID",
+                        corroborated_by: ["INVALID_MSGID"],
+                    }),
+                    issue({
+                        type: "missing_header",
+                        location: "X-Unknown",
+                        corroborated_by: ["MISSING_X_UNKNOWN"],
+                    }),
+                ],
+            },
+        } as HeaderAnalysis;
+
+        expect(adviceAnchorsBySymbol(undefined, undefined, headers)).toEqual({
+            INVALID_MSGID: { id: "header-message-id", section: "Header Analysis" },
+        });
     });
 });

@@ -10,7 +10,7 @@
         /**
          * Rule to the anchor of the check showing its advice. Without it the
          * list is names and numbers: a reader seeing ZERO_FONT at +1.00 has no way of knowing
-         * that what to do about it is written out further down the page.
+         * that what to do about it is written out elsewhere in the report.
          */
         adviceAnchors?: Record<string, AdviceAnchor>;
     }
@@ -42,7 +42,7 @@
                     <a
                         class="ms-1"
                         href="#{advice.id}"
-                        title="This rule produced a finding with advice, further down in {advice.section}"
+                        title="This rule produced a finding with advice, in {advice.section}"
                         aria-label="Read the advice for {name}"
                     >
                         <i class="bi bi-lightbulb" aria-hidden="true"></i>

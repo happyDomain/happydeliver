@@ -457,6 +457,7 @@
                             adviceAnchors={adviceAnchorsBySymbol(
                                 report.content_analysis,
                                 report.attachment_analysis,
+                                report.header_analysis,
                             )}
                             status={statuses.spam}
                             open={opens("spam")}
