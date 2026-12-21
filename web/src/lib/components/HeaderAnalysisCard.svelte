@@ -167,6 +167,7 @@
         "from",
         "reply-to",
         "to",
+        "cc",
         "subject",
         "date",
         "message-id",

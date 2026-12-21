@@ -1897,6 +1897,81 @@ func TestGenerateHeaderAnalysisValidatesReplyTo(t *testing.T) {
 	}
 }
 
+// A Reply-To or Cc that is there is checked as an address whatever the From,
+// as an optional header that costs no points; absent, it is not listed.
+func TestGenerateHeaderAnalysisValidatesPresentReplyToAndCc(t *testing.T) {
+	base := map[string]string{
+		"From": "sender@example.com", "To": "rcpt@example.com", "Subject": "Hi",
+		"Date": "Mon, 01 Jan 2024 12:00:00 +0000", "Message-ID": "<1@example.com>",
+	}
+	tests := []struct {
+		name      string
+		header    string
+		value     string
+		wantValid bool
+	}{
+		{"valid Reply-To", "Reply-To", "Support <support@example.com>", true},
+		{"invalid Reply-To", "Reply-To", "not an address", false},
+		{"Reply-To named in windows-1252", "Reply-To", "=?windows-1252?Q?Soci=E9t=E9?= <contact@example.com>", true},
+		{"valid Cc", "Cc", "a@example.com, B <b@example.org>", true},
+		{"invalid Cc", "Cc", "a@example.com, not an address", false},
+		{"Cc named in ISO-8859-15", "Cc", "a@example.com, =?ISO-8859-15?Q?Soci=E9t=E9?= <b@example.org>", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fields := map[string]string{tt.header: tt.value}
+			for k, v := range base {
+				fields[k] = v
+			}
+			email := &mailmsg.Message{
+				Header: createHeaderWithFields(fields),
+				Parts:  []mailmsg.Part{{ContentType: "text/plain", Content: "test"}},
+			}
+			analyzer := NewHeaderAnalyzer()
+			analysis := analyzer.GenerateHeaderAnalysis(email, nil)
+
+			check, ok := (*analysis.Headers)[strings.ToLower(tt.header)]
+			if !ok {
+				t.Fatalf("%s not in the analysed headers", tt.header)
+			}
+			if check.Importance == nil || *check.Importance != model.HeaderCheckImportanceOptional {
+				t.Errorf("importance = %v, want optional", check.Importance)
+			}
+			if check.Valid == nil || *check.Valid != tt.wantValid {
+				t.Errorf("valid = %v, want %v", check.Valid, tt.wantValid)
+			}
+			found := false
+			if analysis.Issues != nil && analysis.Issues.Headers != nil {
+				for _, issue := range *analysis.Issues.Headers {
+					if issue.Type == model.IssueTypeInvalidAddress && issue.Location != nil && *issue.Location == tt.header {
+						found = true
+					}
+				}
+			}
+			if found == tt.wantValid {
+				t.Errorf("invalid_address at %s reported = %v, want %v", tt.header, found, !tt.wantValid)
+			}
+
+			// An optional header weighs nothing in the score.
+			delete(fields, tt.header)
+			without := &mailmsg.Message{Header: createHeaderWithFields(fields), Parts: email.Parts}
+			withScore, withGrade := analyzer.CalculateHeaderScore(analysis, nil)
+			withoutScore, withoutGrade := analyzer.CalculateHeaderScore(analyzer.GenerateHeaderAnalysis(without, nil), nil)
+			if withScore != withoutScore || withGrade != withoutGrade {
+				t.Errorf("%s changes the score from %d (%c) to %d (%c)", tt.header, withoutScore, withoutGrade, withScore, withGrade)
+			}
+		})
+	}
+
+	email := &mailmsg.Message{Header: createHeaderWithFields(base)}
+	analysis := NewHeaderAnalyzer().GenerateHeaderAnalysis(email, nil)
+	for _, name := range []string{"reply-to", "cc"} {
+		if _, ok := (*analysis.Headers)[name]; ok {
+			t.Errorf("absent %s is listed in the analysed headers", name)
+		}
+	}
+}
+
 // A no-reply From without a Reply-To says why it costs header points.
 func TestGenerateHeaderAnalysisReportsNoReplyWithoutReplyTo(t *testing.T) {
 	base := map[string]string{

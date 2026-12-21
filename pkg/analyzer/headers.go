@@ -304,17 +304,19 @@ func (h *HeaderAnalyzer) isNoReplyFrom(email *mailmsg.Message) bool {
 	return false
 }
 
-// validateAddressHeader validates email address header using net/mail parser
-// and returns the normalized address string in "Name <email>" format
+// validateAddressHeader validates email address header using go-message's
+// parser, which decodes display names in any charset where net/mail's only
+// knows UTF-8, ISO-8859-1 and US-ASCII, and returns the normalized address
+// string in "Name <email>" format
 func (h *HeaderAnalyzer) validateAddressHeader(value string) (string, error) {
 	// Try to parse as a single address first
-	if addr, err := mail.ParseAddress(value); err == nil {
+	if addr, err := gomail.ParseAddress(value); err == nil {
 		return h.formatAddress(addr), nil
 	}
 
 	// If single address parsing fails, try parsing as an address list
 	// (for headers like To, Cc that can contain multiple addresses)
-	if addrs, err := mail.ParseAddressList(value); err != nil {
+	if addrs, err := gomail.ParseAddressList(value); err != nil {
 		return "", err
 	} else {
 		// Join multiple addresses with ", "
@@ -372,6 +374,14 @@ func (h *HeaderAnalyzer) GenerateHeaderAnalysis(email *mailmsg.Message, authResu
 			issues = append(issues, newIssue(model.IssueTypeReplyToMissingNoreply, model.IssueSeverityLow, "Reply-To",
 				"The From address says it takes no replies and no Reply-To offers another, so recipients cannot answer: a reader with a question, or wanting to stop receiving these messages, is left with the spam button.",
 				"Add a Reply-To header pointing to a mailbox someone reads, or send from an address that accepts replies."))
+		}
+	}
+
+	// Whatever the From, a Reply-To or Cc that is there must be a valid
+	// address, or replies go nowhere; absent, neither is expected.
+	for _, headerName := range []string{"Reply-To", "Cc"} {
+		if _, checked := headers[strings.ToLower(headerName)]; !checked && email.GetHeaderValue(headerName) != "" {
+			addCheck(headerName, "optional")
 		}
 	}
 
