@@ -116,6 +116,7 @@ func TestGetStatus_Overall(t *testing.T) {
 	}{
 		{"all up", componentAddrs{mta: up}, nil, model.StatusStatusHealthy, http.StatusOK},
 		{"nothing bundled", componentAddrs{}, nil, model.StatusStatusHealthy, http.StatusOK},
+		{"MTA down", componentAddrs{mta: down}, nil, model.StatusStatusDegraded, http.StatusOK},
 		{"database down", componentAddrs{mta: up}, errors.New("unreachable"), model.StatusStatusUnhealthy, http.StatusServiceUnavailable},
 		{"both down", componentAddrs{mta: down}, errors.New("unreachable"), model.StatusStatusUnhealthy, http.StatusServiceUnavailable},
 	} {

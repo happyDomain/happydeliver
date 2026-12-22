@@ -53,8 +53,9 @@ type componentProbe struct {
 	last      model.StatusComponents
 }
 
-// Check returns the state of each component. The database is not one of them.
-func (p *componentProbe) Check() model.StatusComponents {
+// Check returns the state of each component, and whether all of them are up.
+// The database is not one of them.
+func (p *componentProbe) Check() (components model.StatusComponents, allUp bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -63,7 +64,15 @@ func (p *componentProbe) Check() model.StatusComponents {
 		p.checkedAt = time.Now()
 	}
 
-	return p.last
+	allUp = true
+	for _, state := range []*model.ComponentStatus{
+		p.last.Mta,
+	} {
+		if state != nil && *state != model.ComponentStatusUp {
+			allUp = false
+		}
+	}
+	return p.last, allUp
 }
 
 func (a componentAddrs) probe() (components model.StatusComponents) {

@@ -442,7 +442,7 @@ func (h *APIHandler) GetStatus(c *gin.Context) {
 	// Calculate uptime
 	uptime := int(time.Since(h.startTime).Seconds())
 
-	components := h.components.Check()
+	components, allUp := h.components.Check()
 
 	// Check database connectivity by trying to check if a report exists
 	components.Database = utils.PtrTo(model.ComponentStatusUp)
@@ -450,12 +450,15 @@ func (h *APIHandler) GetStatus(c *gin.Context) {
 		components.Database = utils.PtrTo(model.ComponentStatusDown)
 	}
 
-	// Determine overall status
+	// Without the MTA, uploads and domain tests still work; without the
+	// database, nothing does.
 	overallStatus := model.StatusStatusHealthy
 	httpStatus := http.StatusOK
 	if *components.Database == model.ComponentStatusDown {
 		overallStatus = model.StatusStatusUnhealthy
 		httpStatus = http.StatusServiceUnavailable
+	} else if !allUp {
+		overallStatus = model.StatusStatusDegraded
 	}
 
 	c.JSON(httpStatus, model.Status{
