@@ -100,6 +100,18 @@ func TestNewRunsTheEnginesTheOperatorConfigured(t *testing.T) {
 	}
 }
 
+// scannerFor is the engine this instance runs under that name, or nil when it
+// runs none.
+func (a *Analyzer) scannerFor(name string) scanner {
+	for _, engine := range a.scanners {
+		if engine.info().Name == name {
+			return engine
+		}
+	}
+
+	return nil
+}
+
 // TestClamAVTranslatesEveryAnswer holds the ClamAV adapter to the report's
 // vocabulary: a clean bill, a recognised sample, a file the daemon declined
 // for its size, and a daemon that could not be reached.

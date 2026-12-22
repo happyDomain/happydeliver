@@ -31,7 +31,6 @@ import (
 	"log"
 	"net/mail"
 	"net/netip"
-	"regexp"
 	"strings"
 	"time"
 
@@ -318,37 +317,4 @@ func (r *EmailReceiver) extractTestID(email string) (uuid.UUID, error) {
 	}
 
 	return testID, nil
-}
-
-// ExtractRecipientFromHeaders attempts to extract the recipient email from email headers
-// This is useful when the email is piped and we need to determine the recipient
-func ExtractRecipientFromHeaders(rawEmail []byte) (string, error) {
-	emailStr := string(rawEmail)
-
-	// Look for common recipient headers
-	headerPatterns := []string{
-		`(?im)^To:\s*(.+)$`,
-		`(?im)^X-Original-To:\s*(.+)$`,
-		`(?im)^Delivered-To:\s*(.+)$`,
-		`(?im)^Envelope-To:\s*(.+)$`,
-	}
-
-	for _, pattern := range headerPatterns {
-		re := regexp.MustCompile(pattern)
-		matches := re.FindStringSubmatch(emailStr)
-		if len(matches) > 1 {
-			recipient := strings.TrimSpace(matches[1])
-			// Clean up the email address
-			recipient = strings.Trim(recipient, "<>")
-			// Take only the first email if there are multiple
-			if idx := strings.Index(recipient, ","); idx != -1 {
-				recipient = recipient[:idx]
-			}
-			if recipient != "" {
-				return recipient, nil
-			}
-		}
-	}
-
-	return "", fmt.Errorf("could not extract recipient from email headers")
 }

@@ -80,11 +80,6 @@ const (
 	// needing more requests to be checked in full is not a mailing anyone
 	// sends.
 	DefaultMaxRequests = 100
-	// budget caps how long the whole fetching pass may take, however
-	// many URLs it has left. Without it, a message full of links pointing at
-	// servers that never answer holds an analysis for as long as they care to
-	// stall it.
-	budget = 60 * time.Second
 )
 
 // ErrPrivateTarget refuses a destination that is not on the public

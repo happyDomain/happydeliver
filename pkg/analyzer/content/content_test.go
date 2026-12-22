@@ -26,7 +26,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/mail"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -523,10 +522,6 @@ func findFirstLink(n *html.Node) *html.Node {
 		}
 	}
 	return nil
-}
-
-func parseURL(urlStr string) (*url.URL, error) {
-	return url.Parse(urlStr)
 }
 
 func TestHasDomainMisalignment(t *testing.T) {

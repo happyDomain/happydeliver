@@ -100,18 +100,6 @@ func New(opts Options) *Analyzer {
 	return a
 }
 
-// scannerFor is the engine this instance runs under that name, or nil when it
-// runs none.
-func (a *Analyzer) scannerFor(name string) scanner {
-	for _, engine := range a.scanners {
-		if engine.info().Name == name {
-			return engine
-		}
-	}
-
-	return nil
-}
-
 // Results is what was observed about the attachments of one message, before
 // anything is judged.
 type Results struct {
