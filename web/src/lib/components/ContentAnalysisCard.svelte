@@ -10,7 +10,6 @@
     import {
         compareBySeverity,
         contentAnchor,
-        groupByChange,
         issueLabel,
         issueObserver,
         listed,
@@ -18,7 +17,6 @@
     import type { SectionStatus } from "#lib/sections.js";
     import CheckCard from "./CheckCard.svelte";
     import CheckList from "./CheckList.svelte";
-    import IssueNote from "./IssueNote.svelte";
     import ReportSection from "./ReportSection.svelte";
 
     interface Props {
@@ -38,12 +36,6 @@
     function at(check: keyof ContentIssues): Issue[] | undefined {
         return listed(contentAnalysis.issues?.[check]);
     }
-
-    // A report from before the issues were listed by check has them in one run, each kind
-    // of defect once, saying how many times it was found.
-    const legacy = $derived(
-        groupByChange([...(contentAnalysis.html_issues ?? [])].sort(compareBySeverity)),
-    );
 
     const hasHtml = $derived(contentAnalysis.has_html ?? false);
     const hasText = $derived(contentAnalysis.has_plaintext ?? false);
@@ -121,15 +113,6 @@
     {open}
 >
     <div class="card-body">
-        <!-- A report from before the issues were listed by check has them here, in one run. -->
-        {#each legacy as alike, i (i)}
-            <IssueNote
-                issue={alike[0]}
-                detail={alike.length > 1 ? `Found ${alike.length} times.` : undefined}
-                penalty={alike.reduce((sum, issue) => sum + (issue.penalty ?? 0), 0)}
-            />
-        {/each}
-
         <CheckList title="Message body">
             <CheckCard
                 id={contentAnchor("structure")}

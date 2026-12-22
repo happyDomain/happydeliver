@@ -112,16 +112,6 @@ describe("adviceAnchorsBySymbol", () => {
         expect(contentAnchor("text_alternative")).toBe("content-text-alternative");
     });
 
-    it("points a symbol of a report from before the checks at the section", () => {
-        const anchors = adviceAnchorsBySymbol({
-            html_issues: [issue({ type: "hidden_text", symbol: "ZERO_FONT" })],
-        });
-
-        expect(anchors).toEqual({
-            ZERO_FONT: { id: "content-details", section: "Content Analysis" },
-        });
-    });
-
     it("points what the filter said of the files at the attachments section", () => {
         const anchors = adviceAnchorsBySymbol(undefined, {
             has_attachments: true,
@@ -224,9 +214,8 @@ describe("groupByChange", () => {
 });
 
 describe("contentIssues", () => {
-    it("reads the checks, then the links and the images, and a report from before them", () => {
+    it("reads the checks, then the links and the images", () => {
         const all = contentIssues({
-            html_issues: [issue({ location: "legacy" })],
             issues: { structure: [issue({ location: "structure" })] },
             links: [
                 {
@@ -238,7 +227,7 @@ describe("contentIssues", () => {
             images: [{ has_alt: true, issues: [issue({ location: "image" })] }],
         } as ContentAnalysis);
 
-        expect(all.map((i) => i.location)).toEqual(["legacy", "structure", "link", "image"]);
+        expect(all.map((i) => i.location)).toEqual(["structure", "link", "image"]);
     });
 });
 

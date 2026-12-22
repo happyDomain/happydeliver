@@ -179,17 +179,13 @@ func appendIssue(issues *[]model.Issue, issue model.Issue) *[]model.Issue {
 }
 
 // Issues is every issue of a content analysis, those of the checks first in
-// the order of ContentIssues, then those of the links and of the images. A
-// report from before issues were listed by check has them all in HtmlIssues.
+// the order of ContentIssues, then those of the links and of the images.
 func Issues(analysis *model.ContentAnalysis) []model.Issue {
 	if analysis == nil {
 		return nil
 	}
 
 	var all []model.Issue
-	if analysis.HtmlIssues != nil {
-		all = append(all, *analysis.HtmlIssues...)
-	}
 	if checks := analysis.Issues; checks != nil {
 		for _, list := range []*[]model.Issue{
 			checks.Structure, checks.TextAlternative, checks.Links, checks.Images,

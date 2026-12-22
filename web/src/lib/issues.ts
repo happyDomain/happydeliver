@@ -268,11 +268,10 @@ export function contentAnchor(check: string): string {
 
 /**
  * Every issue of a content analysis: those of its checks, then those of its links and its
- * images. A report from before the issues were listed by check has them all in html_issues.
+ * images.
  */
 export function contentIssues(content?: ContentAnalysis): Issue[] {
     return [
-        ...(content?.html_issues ?? []),
         ...Object.values(content?.issues ?? {}).flatMap((issues) => issues ?? []),
         ...(content?.links ?? []).flatMap((link) => link.issues ?? []),
         ...(content?.images ?? []).flatMap((image) => image.issues ?? []),
@@ -322,8 +321,6 @@ export function adviceAnchorsBySymbol(
     const inAttachments = (issues: Issue[] | undefined, id: string) =>
         note(issues, id, "Attachment Analysis");
 
-    // A report from before the issues were listed by check shows them all on the section.
-    inContent(content?.html_issues, "content-details");
     for (const [check, issues] of Object.entries(content?.issues ?? {})) {
         inContent(issues, contentAnchor(check));
     }

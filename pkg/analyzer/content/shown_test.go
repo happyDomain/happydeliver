@@ -25,7 +25,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/utils"
@@ -102,19 +101,6 @@ func TestPlaceIssues(t *testing.T) {
 
 	if all := Issues(&model.ContentAnalysis{Issues: placed, Links: &links, Images: &images}); len(all) != 5 {
 		t.Errorf("Issues lists %d issues, want the 5 placed", len(all))
-	}
-}
-
-// A report from before issues were listed by check keeps them in HtmlIssues,
-// which Issues still reads; a new analysis no longer fills it.
-func TestIssuesReadsReportsFromBeforeTheChecks(t *testing.T) {
-	legacy := []model.Issue{{Type: model.IssueTypeMissingAlt}}
-	if got := Issues(&model.ContentAnalysis{HtmlIssues: &legacy}); len(got) != 1 || got[0].Type != model.IssueTypeMissingAlt {
-		t.Errorf("Issues = %v, want the issue of HtmlIssues", got)
-	}
-
-	if analysis := NewAnalyzer(time.Second).analysisOf(speakingResults()); analysis.HtmlIssues != nil {
-		t.Errorf("a new analysis fills HtmlIssues: %v", *analysis.HtmlIssues)
 	}
 }
 

@@ -293,15 +293,6 @@ components:
           type: boolean
           description: Whether email contains plaintext part
           example: true
-        html_issues:
-          type: array
-          items:
-            $ref: '#/components/schemas/Issue'
-          description: >-
-            Every issue found in the content, in one list. Kept for the reports
-            produced before issues were listed by check; a new report lists
-            them under issues and on the links and images they are about.
-          deprecated: true
         issues:
           $ref: '#/components/schemas/ContentIssues'
         links:

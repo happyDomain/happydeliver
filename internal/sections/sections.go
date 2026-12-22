@@ -147,8 +147,7 @@ func contentIssues(c *model.ContentAnalysis) []model.Issue {
 		return nil
 	}
 
-	issues := deref(c.HtmlIssues)
-	issues = append(issues, flatten(c.Issues)...)
+	issues := flatten(c.Issues)
 	if c.Links != nil {
 		for _, l := range *c.Links {
 			issues = append(issues, deref(l.Issues)...)
