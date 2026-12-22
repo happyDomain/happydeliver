@@ -189,8 +189,9 @@ COPY docker/spamassassin/ /etc/mail/spamassassin/
 COPY docker/rspamd/local.d/ /etc/rspamd/local.d/
 COPY docker/supervisor/ /etc/supervisor/
 COPY docker/entrypoint.sh /entrypoint.sh
+COPY docker/run-postfix.sh /usr/local/bin/run-postfix
 
-RUN chmod +x /entrypoint.sh
+RUN chmod +x /entrypoint.sh /usr/local/bin/run-postfix
 
 # Expose ports
 # 25 - SMTP

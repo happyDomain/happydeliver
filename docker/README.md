@@ -30,6 +30,7 @@ docker/
 ├── supervisor/
 │   └── supervisord.conf     # Supervisor service definitions
 ├── entrypoint.sh            # Container initialization script
+├── run-postfix.sh           # Postfix launcher for supervisord
 └── config.docker.yaml       # happyDeliver default config
 ```
 
