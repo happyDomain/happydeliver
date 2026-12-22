@@ -154,10 +154,12 @@ docker run -e HAPPYDELIVER_DOMAIN=example.com -e HAPPYDELIVER_RECEIVER_HOSTNAME=
 
 **Required volumes:**
 - `/var/lib/happydeliver`: Database and persistent data
-- `/var/log/happydeliver`: Log files from all services
+- `/var/log/happydeliver`: Log files of the services supervisord runs. It rotates each of them at 50 MB, and keeps 10 old files
 
 **Optional volumes:**
 - `/etc/happydeliver/config.yaml`: Custom configuration file
+
+Postfix logs to syslog, along with spamass-milter and authentication_milter: see `/var/log/messages` in the container. It is rotated at 10 MB, 5 old files are kept, and it does not outlive the container.
 
 ## Ports
 
