@@ -445,7 +445,7 @@
                         <div class="card-body">
                             <!-- As they head the message: one line each, its name first -->
                             <ul class="header-lines">
-                                {#each group.rows as { name, check, issues, flagged } (name)}
+                                {#each group.rows as { name, check, flagged } (name)}
                                     {@const tone = flagged.some(
                                         (i) => i.severity === "critical" || i.severity === "high",
                                     )
