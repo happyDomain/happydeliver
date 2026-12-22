@@ -22,6 +22,7 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
 	"html"
 	"log"
@@ -62,6 +63,9 @@ const (
 	imageWidth   = "1200"
 	imageHeight  = "630"
 )
+
+// siteName is the name of the site, the same as the og:site_name of app.html.
+const siteName = "HappyDeliver"
 
 // metaFunc describes the page a request is for.
 type metaFunc func(c *gin.Context) pageMeta
@@ -113,7 +117,7 @@ func imageHTML(url string) string {
 // with a query string or under another path count as one. url must be
 // absolute: nothing is rendered otherwise, the host being unknown.
 func urlHTML(url string, canonical bool) string {
-	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+	if !isAbsoluteURL(url) {
 		return ""
 	}
 
@@ -123,6 +127,45 @@ func urlHTML(url string, canonical bool) string {
 		s += `<link rel="canonical" href="` + url + `">`
 	}
 	return s
+}
+
+// appJSONLD renders the structured data that presents the instance to search
+// engines, on its home page. url and image must be absolute: nothing is
+// rendered otherwise, the host being unknown.
+func appJSONLD(url, image string) string {
+	if !isAbsoluteURL(url) || !isAbsoluteURL(image) {
+		return ""
+	}
+
+	// json.Marshal escapes <, > and &: no value can close the script.
+	data, err := json.Marshal(map[string]any{
+		"@context":            "https://schema.org",
+		"@type":               "WebApplication",
+		"name":                siteName,
+		"url":                 url,
+		"image":               image,
+		"description":         defaultMeta.Description,
+		"applicationCategory": "UtilitiesApplication",
+		"operatingSystem":     "Any",
+		"browserRequirements": "Requires JavaScript",
+		"inLanguage":          "en",
+		// Nothing in happyDeliver can charge for its use.
+		"isAccessibleForFree": true,
+		"offers": map[string]string{
+			"@type":         "Offer",
+			"price":         "0",
+			"priceCurrency": "EUR",
+		},
+	})
+	if err != nil {
+		log.Println("Unable to generate the structured data of the home page:", err.Error())
+		return ""
+	}
+	return `<script type="application/ld+json">` + string(data) + `</script>`
+}
+
+func isAbsoluteURL(url string) bool {
+	return strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://")
 }
 
 // origin is where the pages are reached from, to make absolute the URLs

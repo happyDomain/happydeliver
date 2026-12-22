@@ -50,6 +50,9 @@ var (
 // prerender: the SPA renders them in the browser.
 const fallbackPage = "200.html"
 
+// homePage is the file the home page is prerendered to.
+const homePage = "index.html"
+
 var (
 	// pageTpls caches the served template of each page file, by its path
 	// in build/.
@@ -410,6 +413,9 @@ func servePage(meta metaFunc, o origin) gin.HandlerFunc {
 		// matches, is the one that needs its canonical URL most.
 		canonical := file != fallbackPage || !m.NoIndex
 		head += urlHTML(o.absoluteURL(c, pageURL), canonical)
+		if file == homePage {
+			head += appJSONLD(o.absoluteURL(c, pageURL), o.absoluteURL(c, defaultImage))
+		}
 
 		renderPage(c, tpl, head)
 	}
