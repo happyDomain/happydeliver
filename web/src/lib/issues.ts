@@ -11,7 +11,7 @@ import type {
  *
  * The report used to print the raw enum ("missing_alt", "unreplaced_template"), which reads
  * as a database value rather than as a finding. The label is what a reader sees as the title
- * of the alert, so it names the defect, not the code.
+ * of the note, so it names the defect, not the code.
  */
 const issueLabels: Record<Issue["type"], string> = {
     broken_html: "Broken HTML",
@@ -190,46 +190,10 @@ export function issueLabel(type: Issue["type"]): string {
 }
 
 /**
- * Readable name for the reading an issue answers.
- *
- * The category is what the report groups by, so this is a section heading rather than a
- * label on an alert: it names what the reader is about to be shown, not the enum the API
- * sent.
- */
-const categoryLabels: Record<Issue["category"], string> = {
-    security: "Security",
-    deliverability: "Deliverability",
-    content: "Content",
-    rendering: "Rendering",
-    accessibility: "Accessibility",
-};
-
-export function categoryLabel(category: Issue["category"]): string {
-    return categoryLabels[category] ?? String(category).replace(/_/g, " ");
-}
-
-/**
- * The order the groups are read in, which is an editorial decision and not the alphabet:
- * what may harm whoever opens the message first, then what keeps it out of the inbox, then
- * what it says, then what it looks like, then the recipients it leaves out.
- *
- * A category absent from this list is not dropped: it is shown after the ones that are, so
- * that a reading the API adds before the front end catches up still reaches a reader.
- */
-const categoryOrder: Issue["category"][] = [
-    "security",
-    "deliverability",
-    "content",
-    "rendering",
-    "accessibility",
-];
-
-/**
  * How grave a finding is, as a number, so that the list can be put in that order.
  *
- * The alert's colour says the same thing, but only three ways: critical and high share one
- * red, low and info one blue. The order is what separates them, which is the other half of
- * why the severity is no longer named in a badge of its own.
+ * The colour of a note says the same thing, but only three ways: critical and high share one
+ * red, medium and low one yellow. The order is what separates them.
  */
 const severityRank: Record<Issue["severity"], number> = {
     critical: 0,
@@ -241,7 +205,7 @@ const severityRank: Record<Issue["severity"], number> = {
 
 export type Severity = Issue["severity"];
 
-/** Anything the report shows in an alert: a content issue, a header one. */
+/** Anything the report shows in a note: a content issue, a header one. */
 type Severe = { severity: Severity };
 
 /** Severities that call for a change, as opposed to those that suggest one. */
@@ -283,67 +247,6 @@ export function groupByChange(issues: Issue[]): Issue[][] {
         groups.set(key, [...(groups.get(key) ?? []), issue]);
     }
     return [...groups.values()];
-}
-
-/** One issue together with its position in html_issues, which is what its anchor is made of. */
-export type PlacedIssue = { issue: Issue; index: number };
-
-/**
- * The issues of one reading, in the order the checks reported them.
- *
- * The category is optional because a report is read long after it was produced: one written
- * before the analysis recorded a category carries none, and nothing can be recomputed for it
- * afterwards. The category comes from the check that reported the finding, and a stored issue
- * keeps only its type, which deliberately does not map onto one reading. Such issues are shown
- * as they always were, in one run under no heading.
- */
-export type IssueGroup = {
-    category?: Issue["category"];
-    issues: PlacedIssue[];
-};
-
-/**
- * The issues grouped by the reading they answer, ready to be shown section by section.
- *
- * Each issue keeps the index it had in the list it came from, which keys it in the page.
- *
- * Within a group the gravest findings come first: a reader opening a section is looking for
- * what to fix, and a section that opens on an informational remark buries it. Findings of
- * equal gravity keep the order the analysis produced them in, which is itself deliberate:
- * the checks run in the order their findings are meant to be read.
- *
- * A severity the front end does not know sorts last rather than first, so that a level the
- * API adds cannot quietly take the top of every section.
- */
-export function groupIssuesByCategory(issues?: Issue[]): IssueGroup[] {
-    const groups = new Map<Issue["category"] | undefined, PlacedIssue[]>();
-
-    issues?.forEach((issue, index) => {
-        // A report produced before the analysis recorded a reading carries none. It is
-        // keyed under undefined rather than under a reading invented for it, and comes out
-        // last, unheaded: the alternative is filing findings under a heading nobody
-        // measured them against.
-        const category = issue.category || undefined;
-
-        const group = groups.get(category);
-        if (group) group.push({ issue, index });
-        else groups.set(category, [{ issue, index }]);
-    });
-
-    const known = categoryOrder.filter((category) => groups.has(category));
-    const unknown = [...groups.keys()].filter(
-        (category) => category !== undefined && !categoryOrder.includes(category),
-    );
-    const uncategorised = groups.has(undefined) ? [undefined] : [];
-
-    return [...known, ...unknown, ...uncategorised].map((category) => ({
-        category,
-        // Array.prototype.sort is stable, which is what keeps the analysis's own order
-        // between findings the severity does not separate.
-        issues: (groups.get(category) ?? [])
-            .slice()
-            .sort((a, b) => compareBySeverity(a.issue, b.issue)),
-    }));
 }
 
 /**
