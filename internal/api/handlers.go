@@ -438,30 +438,25 @@ func (h *APIHandler) GetStatus(c *gin.Context) {
 	// Calculate uptime
 	uptime := int(time.Since(h.startTime).Seconds())
 
+	components := model.StatusComponents{Mta: utils.PtrTo(model.ComponentStatusUp)}
+
 	// Check database connectivity by trying to check if a report exists
-	dbStatus := model.StatusComponentsDatabaseUp
+	components.Database = utils.PtrTo(model.ComponentStatusUp)
 	if _, err := h.storage.ReportExists(uuid.New()); err != nil {
-		dbStatus = model.StatusComponentsDatabaseDown
+		components.Database = utils.PtrTo(model.ComponentStatusDown)
 	}
 
 	// Determine overall status
 	overallStatus := model.StatusStatusHealthy
-	if dbStatus == model.StatusComponentsDatabaseDown {
+	if *components.Database == model.ComponentStatusDown {
 		overallStatus = model.StatusStatusUnhealthy
 	}
 
-	mtaStatus := model.StatusComponentsMtaUp
 	c.JSON(http.StatusOK, model.Status{
-		Status:  overallStatus,
-		Version: version.Version,
-		Components: &struct {
-			Database *model.StatusComponentsDatabase `json:"database,omitempty"`
-			Mta      *model.StatusComponentsMta      `json:"mta,omitempty"`
-		}{
-			Database: &dbStatus,
-			Mta:      &mtaStatus,
-		},
-		Uptime: &uptime,
+		Status:     overallStatus,
+		Version:    version.Version,
+		Components: &components,
+		Uptime:     &uptime,
 	})
 }
 

@@ -2573,20 +2573,24 @@ components:
           description: Service version
           example: "0.1.0-dev"
         components:
-          type: object
-          properties:
-            database:
-              type: string
-              enum: [up, down]
-              example: "up"
-            mta:
-              type: string
-              enum: [up, down]
-              example: "up"
+          $ref: '#/components/schemas/StatusComponents'
         uptime:
           type: integer
           description: Service uptime in seconds
           example: 3600
+
+    StatusComponents:
+      type: object
+      properties:
+        database:
+          $ref: '#/components/schemas/ComponentStatus'
+        mta:
+          $ref: '#/components/schemas/ComponentStatus'
+
+    ComponentStatus:
+      type: string
+      enum: [up, down]
+      example: "up"
 
     Error:
       type: object

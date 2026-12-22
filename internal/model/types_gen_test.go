@@ -170,11 +170,8 @@ func TestEnumValidKnownMembers(t *testing.T) {
 			SpamAssassinResultDeliverabilityGradeC.Valid, SpamAssassinResultDeliverabilityGradeD.Valid, SpamAssassinResultDeliverabilityGradeE.Valid,
 			SpamAssassinResultDeliverabilityGradeF.Valid,
 		}},
-		{"StatusComponentsDatabase", []func() bool{
-			StatusComponentsDatabaseDown.Valid, StatusComponentsDatabaseUp.Valid,
-		}},
-		{"StatusComponentsMta", []func() bool{
-			StatusComponentsMtaDown.Valid, StatusComponentsMtaUp.Valid,
+		{"ComponentStatus", []func() bool{
+			ComponentStatusDown.Valid, ComponentStatusUp.Valid,
 		}},
 		{"StatusStatus", []func() bool{
 			StatusStatusDegraded.Valid, StatusStatusHealthy.Valid, StatusStatusUnhealthy.Valid,
@@ -238,8 +235,7 @@ func TestEnumValidRejectsUnknown(t *testing.T) {
 		ScoreSummaryHeaderGrade(bogus).Valid,
 		ScoreSummarySpamGrade(bogus).Valid,
 		SpamAssassinResultDeliverabilityGrade(bogus).Valid,
-		StatusComponentsDatabase(bogus).Valid,
-		StatusComponentsMta(bogus).Valid,
+		ComponentStatus(bogus).Valid,
 		StatusStatus(bogus).Valid,
 		TestStatus(bogus).Valid,
 		TestResponseStatus(bogus).Valid,
