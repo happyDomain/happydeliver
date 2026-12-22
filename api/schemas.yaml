@@ -159,8 +159,7 @@ components:
             instance's MTA, which produced the Authentication-Results headers itself. `uploaded`
             means the user provided an .eml file: authentication verdicts then come from
             whichever server originally handled the message, and missing verdicts do not
-            indicate a misconfiguration of this instance. Absent on reports generated before
-            this field existed, which are all `received`.
+            indicate a misconfiguration of this instance.
           example: "received"
         parent_id:
           type: string
@@ -1460,8 +1459,7 @@ components:
             Score at which the instance rejects a message, as rspamd reported it
             for this one. Absent when rspamd reported none: is_spam is then
             computed against rspamd's own default, which a client is not
-            expected to know. Also absent on reports stored before this field
-            existed.
+            expected to know.
           example: 15.0
         action:
           type: string
@@ -3291,7 +3289,7 @@ components:
         source:
           type: string
           enum: [received, uploaded]
-          description: Where the analyzed message came from (absent on reports predating this field, which are all `received`)
+          description: Where the analyzed message came from
         created_at:
           type: string
           format: date-time

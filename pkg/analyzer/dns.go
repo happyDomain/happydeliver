@@ -177,8 +177,7 @@ func (d *DNSAnalyzer) AnalyzeDNS(email *mailmsg.Message, headersResults *model.H
 		results := &model.DNSResults{
 			Errors: &[]string{"Unable to extract domain from email"},
 		}
-		// Populate it even when the rest of the analysis cannot run, so its
-		// absence isn't mistaken for a report predating this feature.
+		// The rest of the analysis cannot run, but this needs no From domain.
 		d.populateInboundHopResults(results, inboundHop)
 		return results
 	}

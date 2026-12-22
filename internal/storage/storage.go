@@ -413,11 +413,8 @@ func (r reportSummaryRow) summary() model.TestSummary {
 	if r.FromDomain != "" {
 		s.FromDomain = utils.PtrTo(r.FromDomain)
 	}
-	// Reports predating the source field were all received by this instance's MTA
-	if source := model.TestSummarySource(r.Source); source.Valid() {
-		s.Source = utils.PtrTo(source)
-	} else {
-		s.Source = utils.PtrTo(model.TestSummarySourceReceived)
+	if r.Source != "" {
+		s.Source = utils.PtrTo(model.TestSummarySource(r.Source))
 	}
 	return s
 }

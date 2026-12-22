@@ -9,9 +9,6 @@ import type { CheckStatus } from "#lib/components/CheckCard.svelte";
 
 /**
  * Where the analyzed message comes from.
- *
- * Reports generated before this field existed carry no source; they were all received by
- * this instance's MTA.
  */
 export type MessageSource = NonNullable<Report["source"]>;
 

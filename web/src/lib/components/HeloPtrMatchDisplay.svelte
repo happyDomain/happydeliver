@@ -25,17 +25,6 @@
 
     const normalize = (host: string) => host.replace(/\.$/, "").trim().toLowerCase();
 
-    // Local comparison, identical to the per-record marks below, so the summary can never
-    // contradict them.
-    const localMatch = $derived(
-        !!heloHostname &&
-            !!ptrRecords &&
-            ptrRecords.some((ptr) => normalize(heloHostname) === normalize(ptr)),
-    );
-
-    // Prefer the backend verdict when it is present; otherwise fall back to the
-    // local comparison (e.g. for results produced before helo_ptr_match existed).
-    const isMatch = $derived(heloPtrMatch ?? localMatch);
     const hasPtr = $derived(!!ptrRecords && ptrRecords.length > 0);
 
     const unresolvable = $derived(heloResolved === false);
@@ -62,7 +51,7 @@
               ? "fail"
               : !hasPtr
                 ? "neutral"
-                : isMatch
+                : heloPtrMatch
                   ? "pass"
                   : "warn"}
         summary={literal
@@ -73,7 +62,7 @@
               ? `${heloHostname} does not resolve`
               : !hasPtr
                 ? `${heloHostname}, no PTR to compare with`
-                : isMatch
+                : heloPtrMatch
                   ? heloHostname
                   : `${heloHostname} differs from the reverse DNS`}
         docs={[docs.ehlo, docs.ehloResolvable]}

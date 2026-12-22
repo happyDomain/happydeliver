@@ -416,15 +416,6 @@ func TestDecodeReport(t *testing.T) {
 		t.Errorf("got %+v", r)
 	}
 
-	// The header issues were once a plain list.
-	r, err = decodeReport([]byte(`{"grade": "F", "header_analysis": {"issues": [{"header": "From", "message": "Required header 'From' is missing", "severity": "critical", "advice": "Add the From header"}]}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r.HeaderAnalysis.Issues == nil || r.HeaderAnalysis.Issues.Headers == nil || len(*r.HeaderAnalysis.Issues.Headers) != 1 {
-		t.Fatalf("legacy header issues lost: %+v", r.HeaderAnalysis.Issues)
-	}
-
 	if _, err := decodeReport([]byte(`not json`)); err == nil {
 		t.Error("no error on a report that is not JSON")
 	}

@@ -30,10 +30,7 @@
     const allValid = $derived(mxRecords.every((r) => r.valid));
     const sorted = $derived([...mxRecords].sort((a, b) => a.priority - b.priority));
 
-    // Reports stored before null_mx was set only have the root as target.
-    const nullMx = $derived(
-        mxRecords.length === 1 && (mxRecords[0].null_mx === true || mxRecords[0].host === "."),
-    );
+    const nullMx = $derived(mxRecords.length === 1 && mxRecords[0].null_mx === true);
 
     // A target this instance could not resolve: nothing is known of it, and
     // the failure is told among the lookups.

@@ -151,7 +151,7 @@ func (h *APIHandler) CreateTest(c *gin.Context) {
 }
 
 // reportSource reads back the provenance recorded in a stored report, defaulting to a
-// received message for reports generated before the field existed.
+// received message when the report cannot be read.
 func reportSource(reportJSON []byte) model.ReportSource {
 	var stored struct {
 		Source model.ReportSource `json:"source"`

@@ -88,7 +88,7 @@
             </div>
         </CheckCard>
     {:else if spamassassin.tests && spamassassin.tests.length > 0}
-        <!-- Reports from before test_details was recorded carry only the rule names -->
+        <!-- Without an X-Spam-Report header, X-Spam-Status only gives the rule names -->
         <CheckCard
             title="Rules triggered"
             status="neutral"

@@ -100,25 +100,12 @@ func (c *imageCache) put(etag string, png []byte) {
 }
 
 // decodeReport tolerates reports stored by older releases, as the result
-// page does: a field whose shape has since changed is skipped, and header
-// issues are also accepted as the plain list they once were.
+// page does: a field whose shape has since changed is skipped.
 func decodeReport(reportJSON []byte) (*model.Report, error) {
 	var report model.Report
 	var typeErr *json.UnmarshalTypeError
 	if err := json.Unmarshal(reportJSON, &report); err != nil && !errors.As(err, &typeErr) {
 		return nil, err
-	}
-
-	// A legacy list decodes into a non-nil but empty object.
-	if h := report.HeaderAnalysis; h != nil && (h.Issues == nil || (h.Issues.Headers == nil && h.Issues.DomainAlignment == nil)) {
-		var legacy struct {
-			HeaderAnalysis struct {
-				Issues []model.Issue `json:"issues"`
-			} `json:"header_analysis"`
-		}
-		if json.Unmarshal(reportJSON, &legacy) == nil && len(legacy.HeaderAnalysis.Issues) > 0 {
-			report.HeaderAnalysis.Issues = &model.HeaderIssues{Headers: &legacy.HeaderAnalysis.Issues}
-		}
 	}
 
 	return &report, nil

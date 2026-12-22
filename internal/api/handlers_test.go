@@ -468,7 +468,7 @@ func TestReanalyzeReportKeepsSource(t *testing.T) {
 			expected: model.ReportSourceReceived,
 		},
 		{
-			name:     "a report predating the field counts as received",
+			name:     "a report without a source counts as received",
 			stored:   `{"score":42}`,
 			expected: model.ReportSourceReceived,
 		},
