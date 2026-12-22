@@ -39,7 +39,11 @@ func newMetrics(cfg *config.Config) *metrics.Metrics {
 	}
 
 	log.Println("Serving Prometheus metrics on /metrics")
-	return metrics.New()
+	counters := metrics.New()
+	if postfixExporterURL != "" {
+		counters.RelayPostfix(postfixExporterURL)
+	}
+	return counters
 }
 
 // declareMetricsRoute serves counters on /metrics to those who hold the token.

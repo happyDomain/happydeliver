@@ -11,6 +11,7 @@ The Docker container integrates multiple components:
 - **OpenDMARC**: DMARC policy validation
 - **SpamAssassin**: Spam scoring and content analysis
 - **happyDeliver**: Go application (API server + email analyzer)
+- **postfix_exporter**: Postfix metrics, which happyDeliver relays on `/metrics`
 - **Supervisor**: Process manager that runs all services
 
 ## Directory Structure

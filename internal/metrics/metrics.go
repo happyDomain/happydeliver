@@ -78,6 +78,8 @@ type Metrics struct {
 	scores         prometheus.Histogram
 	authResults    *prometheus.CounterVec
 	httpRequests   *prometheus.CounterVec
+
+	postfix *postfixExporter // nil: no Postfix metrics
 }
 
 // New returns counters starting from zero.
@@ -207,5 +209,14 @@ func (m *Metrics) AnalysisFailed(trigger Trigger) {
 
 // Handler serves the metrics in the format the scraper asks for.
 func (m *Metrics) Handler() http.Handler {
-	return promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{})
+	gatherers := prometheus.Gatherers{m.registry}
+	if m.postfix != nil {
+		gatherers = append(gatherers, m.postfix)
+	}
+
+	// Should a metric of the exporter be inconsistent, serve all the others
+	return promhttp.HandlerFor(gatherers, promhttp.HandlerOpts{
+		ErrorLog:      log.Default(),
+		ErrorHandling: promhttp.ContinueOnError,
+	})
 }

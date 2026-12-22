@@ -230,6 +230,8 @@ network you trust.
 | `happydeliver_auth_results_total` | `method`: `spf`, `dkim`, `dmarc`, `bimi`, `arc`, `iprev`, `x_tls`...; `result`: `pass`, `fail`, `none`, `absent`... | New reports by authentication result; one pass is enough for a method with several results, such as DKIM |
 | `happydeliver_http_requests_total` | `route`, `method`, `code` | HTTP requests, by route pattern such as `/api/report/:id` |
 | `happydeliver_build_info` | `version` | Always 1 |
+| `happydeliver_postfix_exporter_up` | | Whether the Postfix metrics could be read, `0` or `1` (Docker image only) |
+| `postfix_*` | | Postfix activity and queue, from [postfix_exporter](https://github.com/hsn723/postfix_exporter) (Docker image only) |
 
 The usual `go_*` and `process_*` metrics come along. Reanalyses only count in
 the first two and in the HTTP requests, for a message not to weigh twice in

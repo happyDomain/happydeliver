@@ -91,6 +91,14 @@ fi
 # Set proper permissions
 chown -R happydeliver:happydeliver /var/lib/happydeliver
 
+# Without a token, /metrics is disabled: nobody would read the Postfix metrics.
+# supervisord refuses to start if this variable is not set.
+if [ -n "${HAPPYDELIVER_METRICS_TOKEN}" ]; then
+    export POSTFIX_EXPORTER_AUTOSTART="${POSTFIX_EXPORTER_AUTOSTART:-true}"
+else
+    export POSTFIX_EXPORTER_AUTOSTART="${POSTFIX_EXPORTER_AUTOSTART:-false}"
+fi
+
 echo "Configuration complete, starting services..."
 
 # Execute the main command (supervisord)

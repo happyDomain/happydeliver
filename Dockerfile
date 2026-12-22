@@ -29,7 +29,8 @@ COPY --from=nodebuild /build/web/build/ ./web/build/
 
 # Build the application
 ARG VERSION
-# bundledmta: /api/status also reports on the Postfix and filters of this image
+# bundledmta: /api/status also reports on the Postfix and filters of this image,
+# and /metrics on its Postfix
 RUN go generate ./... && \
     CGO_ENABLED=1 GOOS=linux go build -tags bundledmta -a -installsuffix cgo -ldflags="-w -s ${VERSION:+-X git.happydns.org/happyDeliver/internal/version.Version=${VERSION}}" -o happyDeliver ./cmd/happyDeliver
 
@@ -107,7 +108,10 @@ RUN wget https://download-mirror.savannah.gnu.org/releases/spamass-milt/spamass-
     cd spamass-milter-${SPAMASS_MILT_VERSION} && \
     ./configure && make install
 
-# Stage 4: Runtime image with Postfix and all filters
+# Stage 4: Postfix metrics, relayed by happyDeliver on /metrics
+FROM ghcr.io/hsn723/postfix_exporter:0.20.0 AS postfix_exporter
+
+# Stage 5: Runtime image with Postfix and all filters
 FROM alpine:3.25
 
 # Install all required packages
@@ -163,6 +167,9 @@ RUN addgroup -g 1000 happydeliver && \
     adduser -D -u 1000 -G happydeliver happydeliver && \
     addgroup happydeliver mail
 
+# postdrop: to reach the socket of showq, which lists the queue
+RUN adduser -S -D -H -s /sbin/nologin -G postdrop postfix_exporter
+
 # Create necessary directories
 RUN mkdir -p /etc/happydeliver \
     /var/lib/happydeliver \
@@ -180,6 +187,8 @@ RUN mkdir -p /etc/happydeliver \
 # Copy the built application
 COPY --from=builder /build/happyDeliver /usr/local/bin/happyDeliver
 RUN chmod +x /usr/local/bin/happyDeliver
+
+COPY --from=postfix_exporter /postfix_exporter /usr/local/bin/postfix_exporter
 
 # Copy configuration files
 COPY docker/postfix/ /etc/postfix/
