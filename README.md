@@ -55,7 +55,7 @@ The API will be available at `http://localhost:8080` and SMTP at `localhost:25`.
 #### 2. Using docker build directly
 
 ```bash
-# Build the image
+# Build the image (add --build-arg VERSION=1.2.3 to set the reported version)
 docker build -t happydeliver:latest .
 
 # Run the container

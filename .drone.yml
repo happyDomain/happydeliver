@@ -77,6 +77,8 @@ steps:
     auto_tag: true
     auto_tag_suffix: ${DRONE_STAGE_OS}-${DRONE_STAGE_ARCH}
     dockerfile: Dockerfile
+    build_args:
+    - VERSION=${DRONE_SEMVER:-${DRONE_BRANCH}-${DRONE_COMMIT}}
     username:
       from_secret: docker_username
     password:
@@ -108,6 +110,8 @@ steps:
     auto_tag: true
     auto_tag_suffix: ${DRONE_STAGE_OS}-${DRONE_STAGE_ARCH}
     dockerfile: Dockerfile
+    build_args:
+    - VERSION=${DRONE_SEMVER:-${DRONE_BRANCH}-${DRONE_COMMIT}}
     username:
       from_secret: docker_username
     password:
