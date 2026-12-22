@@ -106,6 +106,29 @@ func getWith(t *testing.T, cfg *config.Config, target string) *httptest.Response
 	return w
 }
 
+// TestAppConfigEmlUpload checks that the UI is only told about the EML upload
+// when the instance accepts it.
+func TestAppConfigEmlUpload(t *testing.T) {
+	savedHead := CustomHeadHTML
+	t.Cleanup(func() { CustomHeadHTML = savedHead })
+
+	for _, disabled := range []bool{false, true} {
+		// DeclareRoutes appends the config to it
+		CustomHeadHTML = ""
+
+		cfg := config.DefaultConfig()
+		cfg.DisableEmlUpload = disabled
+
+		body := getWith(t, cfg, "/").Body.String()
+		if !strings.Contains(body, `id="app-config"`) {
+			t.Fatalf("DisableEmlUpload = %v: no app config in the page", disabled)
+		}
+		if got := strings.Contains(body, `"eml_upload_enabled": true`); got == disabled {
+			t.Errorf("DisableEmlUpload = %v: eml_upload_enabled = %v", disabled, got)
+		}
+	}
+}
+
 func TestPageFile(t *testing.T) {
 	for urlPath, want := range map[string]string{
 		"/":                    "index.html",

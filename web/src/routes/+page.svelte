@@ -235,7 +235,7 @@
             : []),
     ]);
 
-    const steps = [
+    const steps = $derived([
         {
             step: 1,
             title: "Create Test",
@@ -244,15 +244,16 @@
         {
             step: 2,
             title: "Send Email",
-            description:
-                "Send a test email from your mail server to the provided address, or upload an .eml file you already received.",
+            description: $appConfig.eml_upload_enabled
+                ? "Send a test email from your mail server to the provided address, or upload an .eml file you already received."
+                : "Send a test email from your mail server to the provided address.",
         },
         {
             step: 3,
             title: "View Results",
             description: "Get instant detailed analysis with actionable recommendations.",
         },
-    ];
+    ]);
 </script>
 
 <PageMeta
