@@ -26,5 +26,9 @@ package api
 // bundledComponents lists what docker/supervisor runs next to happyDeliver
 // and that analyses depend on.
 var bundledComponents = componentAddrs{
-	mta: "127.0.0.1:25",
+	authenticationMilter: "/var/spool/postfix/authentication_milter/authentication_milter.sock",
+	mta:                  "127.0.0.1:25",
+	rspamd:               "/var/spool/postfix/rspamd/rspamd-milter.sock",
+	spamassMilter:        "/var/spool/postfix/spamassassin/spamass-milter.sock",
+	spamd:                "127.0.0.1:783",
 }

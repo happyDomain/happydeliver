@@ -41,7 +41,11 @@ const (
 // componentAddrs tells where each bundled component listens: a host:port, or
 // the path of a Unix socket. An empty address leaves the component out.
 type componentAddrs struct {
-	mta string
+	authenticationMilter string
+	mta                  string
+	rspamd               string
+	spamassMilter        string
+	spamd                string
 }
 
 // componentProbe tells whether the bundled components accept connections.
@@ -66,7 +70,11 @@ func (p *componentProbe) Check() (components model.StatusComponents, allUp bool)
 
 	allUp = true
 	for _, state := range []*model.ComponentStatus{
+		p.last.AuthenticationMilter,
 		p.last.Mta,
+		p.last.Rspamd,
+		p.last.SpamassMilter,
+		p.last.Spamd,
 	} {
 		if state != nil && *state != model.ComponentStatusUp {
 			allUp = false
@@ -81,7 +89,11 @@ func (a componentAddrs) probe() (components model.StatusComponents) {
 		addr  string
 		state **model.ComponentStatus
 	}{
+		{a.authenticationMilter, &components.AuthenticationMilter},
 		{a.mta, &components.Mta},
+		{a.rspamd, &components.Rspamd},
+		{a.spamassMilter, &components.SpamassMilter},
+		{a.spamd, &components.Spamd},
 	} {
 		if c.addr != "" {
 			wg.Go(func() { *c.state = utils.PtrTo(probeComponent(c.addr)) })
@@ -92,8 +104,9 @@ func (a componentAddrs) probe() (components model.StatusComponents) {
 }
 
 // probeComponent only opens a connection, without waiting for an answer:
-// Postfix serves very few connections at once (see docker/postfix/master.cf),
-// so it answers late whenever it is busy, which does not make it down.
+// Postfix, spamd and authentication_milter serve very few connections at once
+// (see docker/postfix/master.cf), so they answer late whenever they are busy,
+// which does not make them down.
 func probeComponent(addr string) model.ComponentStatus {
 	network := "tcp"
 	if strings.HasPrefix(addr, "/") {

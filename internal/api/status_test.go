@@ -78,13 +78,22 @@ func TestGetStatus_Components(t *testing.T) {
 		t.Errorf("components = %+v without bundled ones, want only the database", *status.Components)
 	}
 
+	dir := t.TempDir()
 	mta := listen(t, "tcp", "127.0.0.1:0")
 	h.components = componentProbe{addrs: componentAddrs{
-		mta: mta.Addr().String(),
+		authenticationMilter: listen(t, "unix", filepath.Join(dir, "auth.sock")).Addr().String(),
+		mta:                  mta.Addr().String(),
+		rspamd:               listen(t, "unix", filepath.Join(dir, "rspamd.sock")).Addr().String(),
+		spamassMilter:        filepath.Join(dir, "missing.sock"),
+		spamd:                listen(t, "tcp", "127.0.0.1:0").Addr().String(),
 	}}
 	want := model.StatusComponents{
-		Database: utils.PtrTo(model.ComponentStatusUp),
-		Mta:      utils.PtrTo(model.ComponentStatusUp),
+		AuthenticationMilter: utils.PtrTo(model.ComponentStatusUp),
+		Database:             utils.PtrTo(model.ComponentStatusUp),
+		Mta:                  utils.PtrTo(model.ComponentStatusUp),
+		Rspamd:               utils.PtrTo(model.ComponentStatusUp),
+		SpamassMilter:        utils.PtrTo(model.ComponentStatusDown),
+		Spamd:                utils.PtrTo(model.ComponentStatusUp),
 	}
 	check := func(when string) {
 		t.Helper()
@@ -114,9 +123,13 @@ func TestGetStatus_Overall(t *testing.T) {
 		want  model.StatusStatus
 		code  int
 	}{
-		{"all up", componentAddrs{mta: up}, nil, model.StatusStatusHealthy, http.StatusOK},
+		{"all up", componentAddrs{mta: up, spamd: up}, nil, model.StatusStatusHealthy, http.StatusOK},
 		{"nothing bundled", componentAddrs{}, nil, model.StatusStatusHealthy, http.StatusOK},
-		{"MTA down", componentAddrs{mta: down}, nil, model.StatusStatusDegraded, http.StatusOK},
+		{"authentication_milter down", componentAddrs{mta: up, authenticationMilter: down}, nil, model.StatusStatusDegraded, http.StatusOK},
+		{"MTA down", componentAddrs{mta: down, spamd: up}, nil, model.StatusStatusDegraded, http.StatusOK},
+		{"rspamd down", componentAddrs{mta: up, rspamd: down}, nil, model.StatusStatusDegraded, http.StatusOK},
+		{"spamass-milter down", componentAddrs{mta: up, spamassMilter: down}, nil, model.StatusStatusDegraded, http.StatusOK},
+		{"spamd down", componentAddrs{mta: up, spamd: down}, nil, model.StatusStatusDegraded, http.StatusOK},
 		{"database down", componentAddrs{mta: up}, errors.New("unreachable"), model.StatusStatusUnhealthy, http.StatusServiceUnavailable},
 		{"both down", componentAddrs{mta: down}, errors.New("unreachable"), model.StatusStatusUnhealthy, http.StatusServiceUnavailable},
 	} {

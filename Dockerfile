@@ -29,7 +29,7 @@ COPY --from=nodebuild /build/web/build/ ./web/build/
 
 # Build the application
 ARG VERSION
-# bundledmta: /api/status also reports on the Postfix of this image
+# bundledmta: /api/status also reports on the Postfix and filters of this image
 RUN go generate ./... && \
     CGO_ENABLED=1 GOOS=linux go build -tags bundledmta -a -installsuffix cgo -ldflags="-w -s ${VERSION:+-X git.happydns.org/happyDeliver/internal/version.Version=${VERSION}}" -o happyDeliver ./cmd/happyDeliver
 
@@ -158,8 +158,10 @@ RUN apk add --no-cache \
 COPY --from=pl /usr/local/ /usr/local/
 
 # Create happydeliver user and group
+# mail: for /api/status to reach the milter sockets
 RUN addgroup -g 1000 happydeliver && \
-    adduser -D -u 1000 -G happydeliver happydeliver
+    adduser -D -u 1000 -G happydeliver happydeliver && \
+    addgroup happydeliver mail
 
 # Create necessary directories
 RUN mkdir -p /etc/happydeliver \

@@ -450,8 +450,8 @@ func (h *APIHandler) GetStatus(c *gin.Context) {
 		components.Database = utils.PtrTo(model.ComponentStatusDown)
 	}
 
-	// Without the MTA, uploads and domain tests still work; without the
-	// database, nothing does.
+	// Without the MTA or its filters, uploads and domain tests still work,
+	// if less thoroughly; without the database, nothing does.
 	overallStatus := model.StatusStatusHealthy
 	httpStatus := http.StatusOK
 	if *components.Database == model.ComponentStatusDown {

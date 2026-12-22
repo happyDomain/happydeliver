@@ -2587,6 +2587,14 @@ components:
           $ref: '#/components/schemas/ComponentStatus'
         mta:
           $ref: '#/components/schemas/ComponentStatus'
+        authentication_milter:
+          $ref: '#/components/schemas/ComponentStatus'
+        spamass_milter:
+          $ref: '#/components/schemas/ComponentStatus'
+        spamd:
+          $ref: '#/components/schemas/ComponentStatus'
+        rspamd:
+          $ref: '#/components/schemas/ComponentStatus'
 
     ComponentStatus:
       type: string
