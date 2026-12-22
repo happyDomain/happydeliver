@@ -43,6 +43,7 @@ import (
 	"git.happydns.org/happyDeliver/internal/attached"
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/mailservers"
+	"git.happydns.org/happyDeliver/internal/metrics"
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/reputation"
 	"git.happydns.org/happyDeliver/internal/storage"
@@ -996,4 +997,37 @@ func TestTestMailServers(t *testing.T) {
 			t.Errorf("status = %d", rec.Code)
 		}
 	})
+}
+
+func TestAnalysesAreCounted(t *testing.T) {
+	h, store, analyzer := newTestHandler(t, nil)
+	counters := metrics.New()
+	h.WithMetrics(counters)
+
+	router := gin.New()
+	router.POST("/upload", h.UploadEml)
+	router.POST("/reanalyze/:id", func(c *gin.Context) { h.ReanalyzeReport(c, c.Param("id")) })
+
+	upload := func() {
+		r := uploadRequest(t, "file", "message.eml", sampleEML)
+		r.URL.Path = "/upload"
+		router.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	upload()
+	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/reanalyze/"+utils.UUIDToBase32(store.lastCreate), nil))
+	analyzer.err = errors.New("unreadable")
+	upload()
+
+	w := httptest.NewRecorder()
+	counters.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	for _, line := range []string{
+		`happydeliver_analyses_total{trigger="uploaded"} 1`,
+		`happydeliver_analyses_total{trigger="reanalyzed"} 1`,
+		`happydeliver_analysis_errors_total{trigger="uploaded"} 1`,
+		`happydeliver_report_grades_total{grade="B"} 1`,
+	} {
+		if !strings.Contains(w.Body.String(), line+"\n") {
+			t.Errorf("missing %q", line)
+		}
+	}
 }

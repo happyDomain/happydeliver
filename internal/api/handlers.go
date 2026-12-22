@@ -40,6 +40,7 @@ import (
 	"git.happydns.org/happyDeliver/internal/attached"
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/mailservers"
+	"git.happydns.org/happyDeliver/internal/metrics"
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/quota"
 	"git.happydns.org/happyDeliver/internal/reputation"
@@ -86,6 +87,8 @@ type APIHandler struct {
 
 	// attached analyzes in the background the messages attached to the uploads
 	attached *attached.Queue
+
+	metrics *metrics.Metrics // nil: nothing is counted
 }
 
 // WithAttached sets the queue analyzing the messages attached to the uploads.
@@ -99,6 +102,12 @@ func (h *APIHandler) WithAttached(queue *attached.Queue) *APIHandler {
 // unset, POST /domain/mail-servers answers that the feature is disabled.
 func (h *APIHandler) WithMailServers(checker MailServersChecker) *APIHandler {
 	h.mailServers = checker
+	return h
+}
+
+// WithMetrics counts the analyses in counters.
+func (h *APIHandler) WithMetrics(counters *metrics.Metrics) *APIHandler {
+	h.metrics = counters
 	return h
 }
 
@@ -211,6 +220,7 @@ func (h *APIHandler) UploadEml(c *gin.Context) {
 
 	report, err := h.analyzer.AnalyzeEmailBytes(rawEmail, testID, model.ReportSourceUploaded)
 	if err != nil {
+		h.metrics.AnalysisFailed(metrics.TriggerUploaded)
 		c.JSON(http.StatusBadRequest, model.Error{
 			Error:   "analysis_error",
 			Message: "Failed to analyze the uploaded file: is it a raw email message?",
@@ -225,6 +235,7 @@ func (h *APIHandler) UploadEml(c *gin.Context) {
 		_, err = h.storage.CreateReport(testID, rawEmail, reportJSON, nil)
 	}
 	if err != nil {
+		h.metrics.AnalysisFailed(metrics.TriggerUploaded)
 		c.JSON(http.StatusInternalServerError, model.Error{
 			Error:   "internal_error",
 			Message: "Failed to store report",
@@ -233,6 +244,8 @@ func (h *APIHandler) UploadEml(c *gin.Context) {
 		return
 	}
 	h.attached.Submit(testID, c.ClientIP(), report)
+
+	h.metrics.AnalysisDone(metrics.TriggerUploaded, reportJSON)
 
 	c.JSON(http.StatusCreated, model.EmlUploadResponse{
 		Id:     utils.UUIDToBase32(testID),
@@ -436,6 +449,7 @@ func (h *APIHandler) ReanalyzeReport(c *gin.Context, id string) {
 	// discard the authserv-id detected in the file.
 	reportJSON, err := h.analyzer.ReanalyzeEmailBytes(rawEmail, testUUID, reportSource(previousJSON), previousJSON)
 	if err != nil {
+		h.metrics.AnalysisFailed(metrics.TriggerReanalyzed)
 		c.JSON(http.StatusInternalServerError, model.Error{
 			Error:   "analysis_error",
 			Message: "Failed to re-analyze email",
@@ -447,6 +461,7 @@ func (h *APIHandler) ReanalyzeReport(c *gin.Context, id string) {
 	// Update the report in storage
 	reportJSON, err = h.storage.ReplaceReport(testUUID, reportJSON)
 	if err != nil {
+		h.metrics.AnalysisFailed(metrics.TriggerReanalyzed)
 		c.JSON(http.StatusInternalServerError, model.Error{
 			Error:   "internal_error",
 			Message: "Failed to update report",
@@ -454,6 +469,8 @@ func (h *APIHandler) ReanalyzeReport(c *gin.Context, id string) {
 		})
 		return
 	}
+
+	h.metrics.AnalysisDone(metrics.TriggerReanalyzed, reportJSON)
 
 	// Return the updated report JSON directly
 	c.Data(http.StatusOK, "application/json", reportJSON)

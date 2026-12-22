@@ -67,6 +67,7 @@ func declareFlags(o *Config) {
 	flag.StringVar(&o.Analysis.MXProbe.HeloName, "mx-probe-helo", o.Analysis.MXProbe.HeloName, "Hostname announced in EHLO when probing MX (default: -receiver-hostname); give it matching A and PTR records")
 	flag.StringVar(&o.Analysis.MXProbe.Witness, "mx-probe-witness", o.Analysis.MXProbe.Witness, "MX host known to accept connections on port 25, used to tell when this instance cannot reach port 25 at all")
 	flag.DurationVar(&o.Analysis.MXProbe.CacheTTL, "mx-probe-cache-ttl", o.Analysis.MXProbe.CacheTTL, "How long the Mail Servers result of a domain is reused before probing it again")
+	flag.StringVar(&o.MetricsToken, "metrics-token", o.MetricsToken, "Bearer token Prometheus has to present to read /metrics; prefer the environment or a config file, as the command line shows in the process list (default: /metrics is disabled)")
 	flag.Int64Var(&o.MaxMessageSize, "max-message-size", o.MaxMessageSize, "Maximum size in bytes of a message, received over LMTP or uploaded as EML")
 
 	// Others flags are declared in some other files likes sources, storages, ... when they need specials configurations

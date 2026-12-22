@@ -200,6 +200,44 @@ header, never a network that NATs arbitrary senders (such as the Docker bridge
 gateway when the userland proxy is on): a trusted address is believed about the
 sender, so the header below it could be forged.
 
+#### Prometheus metrics
+
+Set a token with `HAPPYDELIVER_METRICS_TOKEN` (`-metrics-token`) to serve
+metrics on `/metrics`, to those who present it. Left unset or empty, the route
+answers `404`. Generate it with `openssl rand -hex 32` for instance, and give
+it to Prometheus:
+
+```yaml
+scrape_configs:
+  - job_name: happydeliver
+    scheme: https
+    authorization:
+      credentials_file: /etc/prometheus/happydeliver.token
+    static_configs:
+      - targets: ["happydeliver.example.com"]
+```
+
+The token travels in clear over plain HTTP: scrape through HTTPS, or over a
+network you trust.
+
+| Metric | Labels | Description |
+|--------|--------|-------------|
+| `happydeliver_analyses_total` | `trigger`: `received`, `uploaded`, `reanalyzed` | Analyses completed |
+| `happydeliver_analysis_errors_total` | `trigger` | Analyses that failed, or whose report could not be stored |
+| `happydeliver_report_grades_total` | `grade`: `A+` to `F`, `ungraded` | New reports by grade |
+| `happydeliver_section_grades_total` | `section`: `dns`, `authentication`, `blacklist`, `headers`, `spam`, `content`, `attachments`; `grade` | New reports by grade of each section |
+| `happydeliver_report_score` | | Histogram of the scores of the new reports, out of 100 |
+| `happydeliver_auth_results_total` | `method`: `spf`, `dkim`, `dmarc`, `bimi`, `arc`, `iprev`, `x_tls`...; `result`: `pass`, `fail`, `none`, `absent`... | New reports by authentication result; one pass is enough for a method with several results, such as DKIM |
+| `happydeliver_http_requests_total` | `route`, `method`, `code` | HTTP requests, by route pattern such as `/api/report/:id` |
+| `happydeliver_build_info` | `version` | Always 1 |
+
+The usual `go_*` and `process_*` metrics come along. Reanalyses only count in
+the first two and in the HTTP requests, for a message not to weigh twice in
+the others. Counters start again from zero with happyDeliver, which `rate()`
+and `increase()` account for: the average score over a day, for instance, is
+`increase(happydeliver_report_score_sum[1d]) / increase(happydeliver_report_score_count[1d])`.
+No metric carries a domain, an address or a test ID.
+
 #### 3. Integrate with your existing e-mail setup
 
 It is expected your setup annotate the email with eg. opendkim, spamassassin, rspamd, ...
@@ -397,6 +435,7 @@ curl http://localhost:8080/api/report/550e8400-e29b-41d4-a716-446655440000
 | `/api/status` | GET | Service health and status (503 when unhealthy) |
 | `/api/domain` | POST | Test the DNS configuration, receiving policies and reputation of a domain |
 | `/api/domain/mail-servers` | POST | Probe the MX of a domain on port 25 (no mail sent) |
+| `/metrics` | GET | Prometheus metrics, when a token is set (see [Prometheus metrics](#prometheus-metrics)) |
 
 ## Email Analyzer (CLI Mode)
 

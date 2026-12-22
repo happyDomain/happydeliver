@@ -39,6 +39,7 @@ import (
 
 	"git.happydns.org/happyDeliver/internal/attached"
 	"git.happydns.org/happyDeliver/internal/config"
+	"git.happydns.org/happyDeliver/internal/metrics"
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/quota"
 	"git.happydns.org/happyDeliver/internal/storage"
@@ -56,6 +57,8 @@ type EmailReceiver struct {
 	analyses      *quota.Limiter
 	trustedRelays []netip.Prefix
 	attached      *attached.Queue
+
+	metrics *metrics.Metrics // nil: nothing is counted
 }
 
 // maxRelayHops bounds the Received headers read to find the sending IP of a
@@ -103,6 +106,11 @@ func (r *EmailReceiver) LimitProbes(gate *urlprobe.Gate) {
 // received ones. Left unset, they are only analyzed on request.
 func (r *EmailReceiver) AnalyzeAttached(queue *attached.Queue) {
 	r.attached = queue
+}
+
+// CountIn counts the analyses in counters.
+func (r *EmailReceiver) CountIn(counters *metrics.Metrics) {
+	r.metrics = counters
 }
 
 // clientIP returns the IP the message came from, or "" when it was injected
@@ -214,6 +222,7 @@ func (r *EmailReceiver) ProcessEmailBytes(rawEmail []byte, recipientEmail string
 		Source: model.ReportSourceReceived,
 	})
 	if err != nil {
+		r.metrics.AnalysisFailed(metrics.TriggerReceived)
 		return fmt.Errorf("failed to analyze email: %w", err)
 	}
 
@@ -239,14 +248,17 @@ func (r *EmailReceiver) ProcessEmailBytes(rawEmail []byte, recipientEmail string
 	// Marshal report to JSON
 	reportJSON, err := json.Marshal(result.Report)
 	if err != nil {
+		r.metrics.AnalysisFailed(metrics.TriggerReceived)
 		return fmt.Errorf("failed to marshal report: %w", err)
 	}
 
 	// Store the report
 	if _, err := r.storage.CreateReport(testID, rawEmail, reportJSON, nil); err != nil {
+		r.metrics.AnalysisFailed(metrics.TriggerReceived)
 		return fmt.Errorf("failed to store report: %w", err)
 	}
 	r.attached.Submit(testID, ip, result.Report)
+	r.metrics.AnalysisDone(metrics.TriggerReceived, reportJSON)
 
 	log.Printf("Report stored successfully for test %s", testID)
 	return nil

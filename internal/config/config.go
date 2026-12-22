@@ -61,6 +61,7 @@ type Config struct {
 	DisableTestList  bool          // Disable the public test listing endpoint
 	DisableEmlUpload bool          // Disable the EML file upload endpoint
 	DisableMXProbes  bool          // Disable the SMTP probes of the Mail Servers section of the domain test
+	MetricsToken     string        // Bearer token giving access to /metrics. Empty = no metrics
 	MaxMessageSize   int64         // Maximum size in bytes of a message, whether received over LMTP or uploaded as EML
 	// MaxConcurrentAnalyses bounds the uploads and reanalyses running at
 	// once; 0 lifts it. Received messages are bounded by the MTA's LMTP

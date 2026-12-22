@@ -72,6 +72,8 @@ func RunServer(cfg *config.Config) error {
 	// Shared by HTTP and LMTP, for the bounds to hold across both
 	probes := urlprobe.NewGate(urlprobe.MaxConcurrentProbes, urlprobe.MaxConcurrentProbesPerDomain, urlprobe.MaxConcurrentProbesPerAddress)
 
+	counters := newMetrics(cfg)
+
 	// Create analyzer adapter for API
 	analyzerAdapter := analyzer.NewAPIAdapter(cfg)
 	analyzerAdapter.LimitProbes(probes)
@@ -91,14 +93,14 @@ func RunServer(cfg *config.Config) error {
 
 	// Start LMTP server in background
 	go func() {
-		if err := lmtp.StartServer(cfg.Email.LMTPAddr, store, cfg, analyses, probes, attachedQueue); err != nil {
+		if err := lmtp.StartServer(cfg.Email.LMTPAddr, store, cfg, analyses, probes, attachedQueue, counters); err != nil {
 			log.Fatalf("Failed to start LMTP server: %v", err)
 		}
 	}()
 
 	// Create API handler
 	blacklistChecker := reputation.NewChecker(blacklist.Provider(), cfg.Analysis.Blacklist).WithHost(checkerhost.FromConfig(cfg))
-	handler := api.NewAPIHandler(store, cfg, analyzerAdapter, blacklistChecker, analyses).WithAttached(attachedQueue)
+	handler := api.NewAPIHandler(store, cfg, analyzerAdapter, blacklistChecker, analyses).WithAttached(attachedQueue).WithMetrics(counters)
 	if svc := mailservers.NewFromConfig(cfg); svc != nil {
 		handler.WithMailServers(svc)
 	}
@@ -119,7 +121,7 @@ func RunServer(cfg *config.Config) error {
 		return err
 	}
 
-	router.Use(restoreHeadMethod, gin.Logger(), gin.Recovery(), warnUntrustedForwardedHeaders(cfg))
+	router.Use(restoreHeadMethod, gin.Logger(), counters.CountRequests(), gin.Recovery(), warnUntrustedForwardedHeaders(cfg))
 
 	apiGroup := router.Group("/api")
 
@@ -133,6 +135,7 @@ func RunServer(cfg *config.Config) error {
 
 	// Register API routes
 	api.RegisterHandlers(apiGroup, handler)
+	declareMetricsRoute(router, cfg, counters)
 	web.DeclareRoutes(cfg, store, router)
 
 	// Start API server

@@ -24,6 +24,8 @@ package receiver
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"net/mail"
 	"slices"
 	"strings"
@@ -34,6 +36,7 @@ import (
 
 	"git.happydns.org/happyDeliver/internal/attached"
 	"git.happydns.org/happyDeliver/internal/config"
+	"git.happydns.org/happyDeliver/internal/metrics"
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/quota"
 	"git.happydns.org/happyDeliver/internal/storage"
@@ -581,5 +584,31 @@ func TestSendingIP(t *testing.T) {
 				t.Errorf("sendingIP() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestReceivedAnalysesAreCounted(t *testing.T) {
+	counters := metrics.New()
+	raw := []byte("Subject: hi\r\n\r\nbody\r\n")
+
+	for _, store := range []*mockStorage{
+		{},
+		{createErr: errors.New("write failed")},
+		{reportExists: true}, // not analysed again, so not counted
+	} {
+		r := NewEmailReceiver(store, testConfig())
+		r.CountIn(counters)
+		_ = r.ProcessEmailBytes(raw, testRecipient(uuid.New()))
+	}
+
+	w := httptest.NewRecorder()
+	counters.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	for _, line := range []string{
+		`happydeliver_analyses_total{trigger="received"} 1`,
+		`happydeliver_analysis_errors_total{trigger="received"} 1`,
+	} {
+		if !strings.Contains(w.Body.String(), line+"\n") {
+			t.Errorf("missing %q", line)
+		}
 	}
 }
