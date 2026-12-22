@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { AttachmentAnalysis } from "#lib/api/types.gen.js";
+    import type { AttachedReport, AttachmentAnalysis } from "#lib/api/types.gen.js";
     import { attachmentAnchor } from "#lib/issues.js";
     import type { SectionStatus } from "#lib/sections.js";
     import AttachmentIssues from "./AttachmentIssues.svelte";
@@ -8,6 +8,10 @@
 
     interface Props {
         attachmentAnalysis: AttachmentAnalysis;
+        /** Test ID of the report the attachments belong to. */
+        testId: string;
+        /** Called when an attached message got a report on request. */
+        onanalyzed: (sha256: string, report: AttachedReport) => void;
         attachmentsGrade?: string;
         attachmentsScore?: number;
         status?: SectionStatus;
@@ -16,6 +20,8 @@
 
     let {
         attachmentAnalysis,
+        testId,
+        onanalyzed,
         attachmentsGrade,
         attachmentsScore,
         status,
@@ -55,7 +61,12 @@
     {:else if attachmentAnalysis.has_attachments}
         <div class="list-group list-group-flush">
             {#each attachmentAnalysis.attachments || [] as attachment, index (attachment.sha256 + index)}
-                <AttachmentItem {attachment} id={attachmentAnchor(index)} />
+                <AttachmentItem
+                    {attachment}
+                    {testId}
+                    id={attachmentAnchor(index)}
+                    onanalyzed={(report) => onanalyzed(attachment.sha256, report)}
+                />
             {/each}
         </div>
     {/if}

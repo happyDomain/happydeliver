@@ -37,6 +37,7 @@ import (
 	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
+	"git.happydns.org/happyDeliver/internal/attached"
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/mailservers"
 	"git.happydns.org/happyDeliver/internal/model"
@@ -51,7 +52,12 @@ import (
 // EmailAnalyzer defines the interface for email analysis
 // This interface breaks the circular dependency with pkg/analyzer
 type EmailAnalyzer interface {
-	AnalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, source model.ReportSource) (reportJSON []byte, err error)
+	AnalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, source model.ReportSource) (*model.Report, error)
+	// ReanalyzeEmailBytes keeps the parent of previousJSON.
+	ReanalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, source model.ReportSource, previousJSON []byte) (reportJSON []byte, err error)
+	// AnalyzeAttached analyzes the message with this SHA-256 that rawEmail attaches directly,
+	// or returns model.ErrNoSuchAttachedMessage.
+	AnalyzeAttached(rawEmail []byte, parentID uuid.UUID, sha256 string) (*model.AttachedEmail, error)
 	AnalyzeDomain(ctx context.Context, domain string) (dnsResults *model.DNSResults, mailPolicies *model.MailPolicies, score int, grade string)
 	CheckBlacklistIP(ip string) (checks []model.BlacklistCheck, whitelists []model.BlacklistCheck, issues []model.Issue, listedCount int, score int, grade string, err error)
 	CheckBIMI(domain, selector, localPart string) (bimiRecord *model.BIMIRecord, dmarcRecord *model.DMARCRecord, issues *model.DNSIssues)
@@ -77,6 +83,16 @@ type APIHandler struct {
 
 	// admission decides whether an upload or a reanalysis may start
 	admission analysisAdmission
+
+	// attached analyzes in the background the messages attached to the uploads
+	attached *attached.Queue
+}
+
+// WithAttached sets the queue analyzing the messages attached to the uploads.
+// Left unset, they are only analyzed on request.
+func (h *APIHandler) WithAttached(queue *attached.Queue) *APIHandler {
+	h.attached = queue
+	return h
 }
 
 // WithMailServers sets what probes the mail servers of tested domains. Left
@@ -193,7 +209,7 @@ func (h *APIHandler) UploadEml(c *gin.Context) {
 	// An upload gets its own test ID, exactly like an address handed out by CreateTest
 	testID := uuid.New()
 
-	reportJSON, err := h.analyzer.AnalyzeEmailBytes(rawEmail, testID, model.ReportSourceUploaded)
+	report, err := h.analyzer.AnalyzeEmailBytes(rawEmail, testID, model.ReportSourceUploaded)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, model.Error{
 			Error:   "analysis_error",
@@ -203,7 +219,12 @@ func (h *APIHandler) UploadEml(c *gin.Context) {
 		return
 	}
 
-	if _, err := h.storage.CreateReport(testID, rawEmail, reportJSON); err != nil {
+	h.attached.Plan(report)
+	reportJSON, err := json.Marshal(report)
+	if err == nil {
+		_, err = h.storage.CreateReport(testID, rawEmail, reportJSON, nil)
+	}
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, model.Error{
 			Error:   "internal_error",
 			Message: "Failed to store report",
@@ -211,6 +232,7 @@ func (h *APIHandler) UploadEml(c *gin.Context) {
 		})
 		return
 	}
+	h.attached.Submit(testID, c.ClientIP(), report)
 
 	c.JSON(http.StatusCreated, model.EmlUploadResponse{
 		Id:     utils.UUIDToBase32(testID),
@@ -412,7 +434,7 @@ func (h *APIHandler) ReanalyzeReport(c *gin.Context, id string) {
 	// Re-analyze the email using the current analyzer, keeping the provenance recorded when
 	// the report was first generated: reanalyzing an upload as a received message would
 	// discard the authserv-id detected in the file.
-	reportJSON, err := h.analyzer.AnalyzeEmailBytes(rawEmail, testUUID, reportSource(previousJSON))
+	reportJSON, err := h.analyzer.ReanalyzeEmailBytes(rawEmail, testUUID, reportSource(previousJSON), previousJSON)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, model.Error{
 			Error:   "analysis_error",
@@ -423,7 +445,8 @@ func (h *APIHandler) ReanalyzeReport(c *gin.Context, id string) {
 	}
 
 	// Update the report in storage
-	if err := h.storage.UpdateReport(testUUID, reportJSON); err != nil {
+	reportJSON, err = h.storage.ReplaceReport(testUUID, reportJSON)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, model.Error{
 			Error:   "internal_error",
 			Message: "Failed to update report",
@@ -434,6 +457,101 @@ func (h *APIHandler) ReanalyzeReport(c *gin.Context, id string) {
 
 	// Return the updated report JSON directly
 	c.Data(http.StatusOK, "application/json", reportJSON)
+}
+
+// AnalyzeAttachedMessage analyzes on request a message attached to the one of a report
+// (POST /report/{id}/attached/{sha256})
+func (h *APIHandler) AnalyzeAttachedMessage(c *gin.Context, id string, sha256 string) {
+	parentID, err := utils.Base32ToUUID(id)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, model.Error{
+			Error:   "invalid_id",
+			Message: "Invalid test ID format",
+			Details: utils.PtrTo(err.Error()),
+		})
+		return
+	}
+
+	fail := func(err error) {
+		if errors.Is(err, model.ErrNoSuchAttachedMessage) {
+			c.JSON(http.StatusNotFound, model.Error{
+				Error:   "not_found",
+				Message: "This report lists no such attached message; if it was made before attachments were analyzed, reanalyze it first",
+			})
+			return
+		}
+		if errors.Is(err, storage.ErrNotFound) {
+			c.JSON(http.StatusNotFound, model.Error{
+				Error:   "not_found",
+				Message: "Report not found",
+			})
+			return
+		}
+		if errors.Is(err, storage.ErrUnreadableReport) {
+			c.JSON(http.StatusInternalServerError, model.Error{
+				Error:   "unreadable_report",
+				Message: "This report was made by another version and can no longer be read; reanalyze it first",
+				Details: utils.PtrTo(err.Error()),
+			})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, model.Error{
+			Error:   "internal_error",
+			Message: "Failed to link the attached message's report",
+			Details: utils.PtrTo(err.Error()),
+		})
+	}
+
+	parentJSON, rawEmail, err := h.storage.GetReport(parentID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	var parent model.Report
+	if err := json.Unmarshal(parentJSON, &parent); err != nil {
+		fail(fmt.Errorf("%w: %w", storage.ErrUnreadableReport, err))
+		return
+	}
+	if link := parent.AttachedReportOf(sha256); link != nil {
+		c.JSON(http.StatusOK, link)
+		return
+	}
+	// Without a check to link it from, each request would store another report
+	if !parent.HasAttachment(sha256) {
+		fail(model.ErrNoSuchAttachedMessage)
+		return
+	}
+
+	release, ok := h.admission.admit(c)
+	if !ok {
+		return
+	}
+	defer release()
+
+	attached, err := h.analyzer.AnalyzeAttached(rawEmail, parentID, sha256)
+	if errors.Is(err, model.ErrNoSuchAttachedMessage) {
+		c.JSON(http.StatusNotFound, model.Error{
+			Error:   "not_found",
+			Message: "This message does not attach the requested one",
+		})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusBadRequest, model.Error{
+			Error:   "analysis_error",
+			Message: "Failed to analyze the attached message",
+			Details: utils.PtrTo(err.Error()),
+		})
+		return
+	}
+
+	// A report it got meanwhile wins over this one
+	link, err := h.storage.LinkAttached(parentID, sha256, attached)
+	if err != nil {
+		fail(err)
+		return
+	}
+	c.JSON(http.StatusOK, link)
 }
 
 // GetStatus retrieves service health status

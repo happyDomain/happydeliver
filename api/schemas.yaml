@@ -162,6 +162,13 @@ components:
             indicate a misconfiguration of this instance. Absent on reports generated before
             this field existed, which are all `received`.
           example: "received"
+        parent_id:
+          type: string
+          pattern: '^[a-z0-9-]+$'
+          description: >
+            Test ID of the report whose message carried this one as an attachment
+            (message/rfc822). Absent on a report of a message that was sent or uploaded
+            on its own.
         authserv_id:
           type: string
           description: >
@@ -733,6 +740,50 @@ components:
           items:
             $ref: '#/components/schemas/Issue'
           description: Issues found in this attachment
+        attached_report:
+          $ref: '#/components/schemas/AttachedReport'
+        attached_report_missing:
+          type: string
+          enum: [pending, limit, error, not_requested]
+          x-go-type-name: AttachedReportMissing
+          description: >-
+            Why this attached message (message/rfc822) has no report of its own:
+            `pending` while it waits for its analysis, which starts once the
+            report of the analyzed message is available: get that report again
+            to follow it,
+            `limit` when the analyzed message attaches more messages than are
+            analyzed automatically, `error` when it could not be analyzed,
+            `not_requested` when the analyzed message was itself attached to
+            another one, or is only analyzed on request, or when its analysis was
+            dropped (allowance of the client spent, instance busy or restarted).
+            Unless pending, its analysis can be requested with `POST /report/{id}/attached/{sha256}`. Absent when
+            attached_report is set, and on any other file.
+          example: "limit"
+
+    AttachedReport:
+      type: object
+      description: >-
+        The report of a message attached to the analyzed one (message/rfc822),
+        analyzed on its own as if it had been uploaded. Only the messages the
+        analyzed one attaches directly are analyzed automatically, not the ones
+        they attach.
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z0-9-]+$'
+          description: Test ID of the attached message's report (base32-encoded with hyphens)
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Overall score of the attached message, absent when it could not be graded
+          example: 72
+        grade:
+          type: string
+          description: Overall grade of the attached message, absent when it could not be graded
+          example: "B"
 
     ScanResult:
       type: object

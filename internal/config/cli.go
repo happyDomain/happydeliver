@@ -43,6 +43,7 @@ func declareFlags(o *Config) {
 	flag.StringVar(&o.Analysis.DNSResolver, "dns-resolver", o.Analysis.DNSResolver, "DNSSEC-validating resolver (ip or ip:port) the domain test uses for DNSSEC and DANE, and the checkers for their recursive queries; DNSBLs refuse the large public resolvers (default: /etc/resolv.conf)")
 	flag.DurationVar(&o.Analysis.HTTPTimeout, "http-timeout", o.Analysis.HTTPTimeout, "Timeout when performing HTTP query")
 	flag.UintVar(&o.Analysis.MaxProbeRequests, "max-probe-requests", o.Analysis.MaxProbeRequests, "Maximum number of requests the URL probes of one message may send, redirections included (0 = unlimited)")
+	flag.UintVar(&o.Analysis.MaxAttachedAnalyses, "max-attached-analyses", o.Analysis.MaxAttachedAnalyses, "Maximum number of messages attached to a message that are analyzed automatically, in the background (0 = none); the others can be analyzed one by one from its report")
 	flag.BoolVar(&o.Analysis.ProbeAnyPort, "probe-any-port", o.Analysis.ProbeAnyPort, "Let the URL probes and BIMI fetches connect to any port of a public host, not only to 80 and 443 (443 for BIMI)")
 	flag.Var(&StringArray{&o.Analysis.RBLs}, "rbl", "Append a RBL (use this option multiple time to append multiple RBLs)")
 	flag.BoolVar(&o.Analysis.CheckAllIPs, "check-all-ips", o.Analysis.CheckAllIPs, "Check all IPs found in email headers against RBLs (not just the first one)")

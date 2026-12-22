@@ -32,6 +32,7 @@ import (
 
 	blacklist "git.happydns.org/checker-blacklist/checker"
 	"git.happydns.org/happyDeliver/internal/api"
+	"git.happydns.org/happyDeliver/internal/attached"
 	"git.happydns.org/happyDeliver/internal/checkerhost"
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/lmtp"
@@ -71,20 +72,33 @@ func RunServer(cfg *config.Config) error {
 	// Shared by HTTP and LMTP, for the bounds to hold across both
 	probes := urlprobe.NewGate(urlprobe.MaxConcurrentProbes, urlprobe.MaxConcurrentProbesPerDomain, urlprobe.MaxConcurrentProbesPerAddress)
 
-	// Start LMTP server in background
-	go func() {
-		if err := lmtp.StartServer(cfg.Email.LMTPAddr, store, cfg, analyses, probes); err != nil {
-			log.Fatalf("Failed to start LMTP server: %v", err)
-		}
-	}()
-
 	// Create analyzer adapter for API
 	analyzerAdapter := analyzer.NewAPIAdapter(cfg)
 	analyzerAdapter.LimitProbes(probes)
 
+	// Analyses of attached messages the previous run did not get to: nothing
+	// is running yet, so none of them will ever end. They are not resumed, as
+	// a message that brings the server down would do so at each start.
+	abandoned, err := store.AbandonPendingAttached()
+	if err != nil {
+		log.Printf("Unable to clear the pending analyses of attached messages: %v", err)
+	}
+	if abandoned > 0 {
+		log.Printf("%d reports had attached messages waiting for their analysis, left to be requested", abandoned)
+	}
+	attachedQueue := attached.NewQueue(store, analyzerAdapter, cfg.Analysis.MaxAttachedAnalyses, analyses)
+	attachedQueue.Start(ctx)
+
+	// Start LMTP server in background
+	go func() {
+		if err := lmtp.StartServer(cfg.Email.LMTPAddr, store, cfg, analyses, probes, attachedQueue); err != nil {
+			log.Fatalf("Failed to start LMTP server: %v", err)
+		}
+	}()
+
 	// Create API handler
 	blacklistChecker := reputation.NewChecker(blacklist.Provider(), cfg.Analysis.Blacklist).WithHost(checkerhost.FromConfig(cfg))
-	handler := api.NewAPIHandler(store, cfg, analyzerAdapter, blacklistChecker, analyses)
+	handler := api.NewAPIHandler(store, cfg, analyzerAdapter, blacklistChecker, analyses).WithAttached(attachedQueue)
 	if svc := mailservers.NewFromConfig(cfg); svc != nil {
 		handler.WithMailServers(svc)
 	}

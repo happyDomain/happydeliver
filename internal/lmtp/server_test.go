@@ -56,7 +56,7 @@ type mockStorage struct {
 	createdEmails [][]byte
 }
 
-func (m *mockStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte) (*storage.Report, error) {
+func (m *mockStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte, parentID *uuid.UUID) (*storage.Report, error) {
 	m.createdEmails = append(m.createdEmails, rawEmail)
 	return &storage.Report{TestID: testID, RawEmail: rawEmail, ReportJSON: reportJSON}, nil
 }
@@ -74,7 +74,19 @@ func (m *mockStorage) ReportExists(testID uuid.UUID) (bool, error) {
 	return m.reportExists, m.reportExistsErr
 }
 
-func (m *mockStorage) UpdateReport(testID uuid.UUID, reportJSON []byte) error { return nil }
+func (m *mockStorage) ReplaceReport(testID uuid.UUID, reportJSON []byte) ([]byte, error) {
+	return reportJSON, nil
+}
+
+func (m *mockStorage) LinkAttached(uuid.UUID, string, *model.AttachedEmail) (*model.AttachedReport, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m *mockStorage) SetAttachedMissing(uuid.UUID, string, model.AttachedReportMissing) error {
+	return nil
+}
+
+func (m *mockStorage) AbandonPendingAttached() (int, error) { return 0, nil }
 
 func (m *mockStorage) DeleteOldReports(olderThan time.Time) (int64, error) { return 0, nil }
 
@@ -202,7 +214,7 @@ func TestSessionLogout(t *testing.T) {
 func TestStartServerListenError(t *testing.T) {
 	// An unparseable address makes net.Listen fail immediately, so
 	// StartServer returns before blocking in Serve.
-	err := StartServer("invalid:address:99999", &mockStorage{}, testConfig(), nil, nil)
+	err := StartServer("invalid:address:99999", &mockStorage{}, testConfig(), nil, nil, nil)
 	if err == nil {
 		t.Fatal("expected an error for an invalid bind address, got nil")
 	}

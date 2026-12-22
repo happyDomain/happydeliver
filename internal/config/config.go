@@ -114,6 +114,10 @@ type AnalysisConfig struct {
 	// MaxProbeRequests caps the requests the URL probes of one message may
 	// send, redirections included; 0 lifts it.
 	MaxProbeRequests uint
+	// MaxAttachedAnalyses caps the attached messages of one message that are
+	// analyzed without being asked for, each one costing a whole analysis;
+	// 0 leaves them all to be analyzed on request.
+	MaxAttachedAnalyses uint
 	// DNSResolver is the DNSSEC-validating resolver ("ip" or "ip:port")
 	// the domain test asks for DNSSEC and DANE, and the one the checkers of
 	// happyDomain (blacklist, SMTP, TLS, DANE) send their recursive queries
@@ -213,12 +217,13 @@ func DefaultConfig() *Config {
 			ReceiverHostname:  getHostname(),
 		},
 		Analysis: AnalysisConfig{
-			DNSTimeout:       5 * time.Second,
-			HTTPTimeout:      10 * time.Second,
-			MaxProbeRequests: urlprobe.DefaultMaxRequests,
-			RBLs:             []string{},
-			DNSWLs:           []string{},
-			CheckAllIPs:      false, // By default, only check the first IP
+			DNSTimeout:          5 * time.Second,
+			HTTPTimeout:         10 * time.Second,
+			MaxProbeRequests:    urlprobe.DefaultMaxRequests,
+			MaxAttachedAnalyses: 5,
+			RBLs:                []string{},
+			DNSWLs:              []string{},
+			CheckAllIPs:         false, // By default, only check the first IP
 			Blacklist: BlacklistConfig{
 				Warmup:         false, // Opt-in: warming downloads other people's feeds
 				WarmupInterval: DefaultBlacklistWarmupInterval,

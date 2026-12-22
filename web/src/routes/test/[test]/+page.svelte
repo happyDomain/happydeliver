@@ -5,7 +5,7 @@
     import TileLoader from "#lib/components/TileLoader.svelte";
 
     import { getReport, getTest, reanalyzeReport } from "#lib/api/index.js";
-    import type { Report, Test } from "#lib/api/types.gen.js";
+    import type { AttachedReport, Report, Test } from "#lib/api/types.gen.js";
     import { adviceAnchorsBySymbol, reverseDnsAdviceAnchors } from "#lib/issues.js";
     import { revealHash, revealOnNavigation } from "#lib/reveal.js";
     import { sectionStatuses, type SectionKey } from "#lib/sections.js";
@@ -52,6 +52,14 @@
         return statuses[section]?.needsAttention ?? false;
     }
 
+    // The way to the reports of the attached messages must not hide in a section that is
+    // folded because the files themselves are fine.
+    const attachesMessages = $derived(
+        report?.attachment_analysis?.attachments?.some(
+            (a) => a.attached_report || a.attached_report_missing,
+        ) ?? false,
+    );
+
     // Links into folded sections unfold them; so does a link someone shared, once the
     // report it points into has rendered.
     onMount(() => revealOnNavigation());
@@ -80,11 +88,18 @@
         );
     }
 
+    // The test the page is on, null once it is left. A response is dropped when it is no longer
+    // the one it was asked for: the reports of a message and of those it attaches link to each
+    // other, so the page often moves on with a request in flight.
+    let currentTestId: string | null = null;
+
     async function fetchReport() {
-        if (!testId) return;
+        const id = currentTestId;
+        if (!id) return;
 
         try {
-            const reportResponse = await getReport({ path: { id: testId } });
+            const reportResponse = await getReport({ path: { id } });
+            if (id !== currentTestId) return;
             if (reportResponse.data) {
                 reportRateLimited = false;
                 report = reportResponse.data;
@@ -103,13 +118,15 @@
                 }
             }
         } catch (err) {
+            if (id !== currentTestId) return;
             showError(500, err, "Failed to fetch report");
             stopPolling();
         }
     }
 
     async function fetchTest() {
-        if (!testId) return;
+        const id = currentTestId;
+        if (!id) return;
 
         if (nbfetch > 0) {
             nextfetch = Math.max(nextfetch, Math.floor(3 + nbfetch * 0.5));
@@ -124,12 +141,14 @@
         const startTime = Date.now();
 
         try {
-            const testResponse = await getTest({ path: { id: testId } });
+            const testResponse = await getTest({ path: { id } });
+            if (id !== currentTestId) return;
             if (testResponse.data) {
                 test = testResponse.data;
 
                 if (test.status === "analyzed" && !reportRetryTimeout) {
                     await fetchReport();
+                    if (id !== currentTestId) return;
                 }
             } else if (testResponse.error) {
                 showError(
@@ -143,6 +162,7 @@
             }
             loading = false;
         } catch (err) {
+            if (id !== currentTestId) return;
             showError(500, err, "Failed to fetch test");
             loading = false;
             stopPolling();
@@ -184,11 +204,20 @@
         }
     }
 
-    let lastTestId: string | null = null;
     function testChange(newTestId: string) {
-        if (lastTestId != newTestId) {
-            lastTestId = newTestId;
+        if (currentTestId !== newTestId) {
+            stopPolling();
+            currentTestId = newTestId;
             test = null;
+            report = null;
+            revealedFor = null;
+            loading = true;
+            error = null;
+            reportRateLimited = false;
+            reanalyzing = false;
+            menuOpen = false;
+            nextfetch = 23;
+            nbfetch = 0;
             fetchTest();
             startPolling();
         }
@@ -202,29 +231,74 @@
     });
 
     onDestroy(() => {
+        currentTestId = null;
         stopPolling();
     });
 
     async function handleReanalyze() {
-        if (!testId || reanalyzing) return;
+        const id = currentTestId;
+        if (!id || reanalyzing) return;
 
         menuOpen = false;
         reanalyzing = true;
         error = null;
 
         try {
-            const response = await reanalyzeReport({ path: { id: testId } });
+            const response = await reanalyzeReport({ path: { id } });
+            if (id !== currentTestId) return;
             if (response.data) {
                 report = response.data;
             } else if (response.error) {
                 showError(response.response?.status, response.error, "Failed to reanalyze report");
             }
         } catch (err) {
+            if (id !== currentTestId) return;
             showError(500, err, "Failed to reanalyze report");
         } finally {
-            reanalyzing = false;
+            if (id === currentTestId) reanalyzing = false;
         }
     }
+
+    // The same message can be attached more than once: each copy gets the link.
+    function handleAttachedAnalyzed(sha256: string, attached: AttachedReport) {
+        for (const check of report?.attachment_analysis?.attachments ?? []) {
+            if (check.sha256 === sha256) {
+                check.attached_report = attached;
+                check.attached_report_missing = undefined;
+            }
+        }
+    }
+
+    // The server analyzes the attached messages once the report is out. Only their outcome is
+    // taken from the report fetched again, for the rest of the page to stay as it is.
+    const attachedPending = $derived(
+        report?.attachment_analysis?.attachments?.some(
+            (a) => a.attached_report_missing === "pending",
+        ) ?? false,
+    );
+
+    async function refreshAttached() {
+        const id = currentTestId;
+        if (!id || document.hidden) return;
+
+        // A failure is left to the next round
+        const response = await getReport({ path: { id } }).catch(() => null);
+        if (!response?.data || id !== currentTestId) return;
+
+        const fresh = response.data.attachment_analysis?.attachments ?? [];
+        for (const check of report?.attachment_analysis?.attachments ?? []) {
+            if (check.attached_report_missing !== "pending") continue;
+            const now = fresh.find((a) => a.sha256 === check.sha256);
+            check.attached_report = now?.attached_report;
+            check.attached_report_missing = now?.attached_report_missing;
+        }
+    }
+
+    $effect(() => {
+        if (!attachedPending) return;
+        const interval = setInterval(refreshAttached, 5000);
+        return () => clearInterval(interval);
+    });
 
     function handleExportJSON() {
         const dataStr = JSON.stringify(report, null, 2);
@@ -273,246 +347,289 @@
         </div>
     {:else if report}
         <!-- Results State -->
-        <div class="fade-in">
-            <!-- Score Header -->
-            <div class="row mb-4" id="score">
-                <div class="col-12">
-                    <div class="position-relative">
-                        <div class="position-absolute py-2 px-3" style="z-index: 2; right: 0">
-                            <div class="dropdown">
-                                <button
-                                    class="btn btn-outline-secondary"
-                                    type="button"
-                                    onclick={() => (menuOpen = !menuOpen)}
-                                    aria-label="Menu"
+        <!-- Keyed, as an attached message links its report to its parent's and back: sections
+             unfolded in the one must not stay so in the other. -->
+        {#key report.test_id}
+            <div class="fade-in">
+                <!-- Score Header -->
+                <div class="row mb-4" id="score">
+                    <div class="col-12">
+                        <div class="position-relative">
+                            {#if report.parent_id}
+                                <div
+                                    class="position-absolute py-2 px-3"
+                                    style="z-index: 2; left: 0"
                                 >
-                                    <i class="bi bi-three-dots-vertical"></i>
-                                </button>
-                                {#if menuOpen}
-                                    <div
-                                        class="dropdown-menu dropdown-menu-end show"
-                                        data-bs-popper="static"
+                                    <a
+                                        href={resolve("/test/[test]", { test: report.parent_id })}
+                                        class="btn btn-outline-secondary corner-button"
+                                        aria-label="Back to the message this one is attached to"
+                                        title="Back to the message this one is attached to"
                                     >
-                                        <button class="dropdown-item" onclick={handleExportJSON}>
-                                            <i class="bi bi-download me-2"></i>
-                                            Export JSON Report
-                                        </button>
-                                        <button
-                                            class="dropdown-item"
-                                            onclick={handleReanalyze}
-                                            disabled={reanalyzing}
+                                        <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                                        <span class="d-none d-md-inline ms-1">Parent message</span>
+                                    </a>
+                                </div>
+                            {/if}
+                            <div class="position-absolute py-2 px-3" style="z-index: 2; right: 0">
+                                <div class="dropdown">
+                                    <button
+                                        class="btn btn-outline-secondary corner-button"
+                                        type="button"
+                                        onclick={() => (menuOpen = !menuOpen)}
+                                        aria-label="Menu"
+                                    >
+                                        <i class="bi bi-three-dots-vertical"></i>
+                                    </button>
+                                    {#if menuOpen}
+                                        <div
+                                            class="dropdown-menu dropdown-menu-end show"
+                                            data-bs-popper="static"
                                         >
-                                            <i class="bi bi-arrow-clockwise me-2"></i>
-                                            Reanalyze with Latest Version
-                                        </button>
-                                        <hr class="dropdown-divider" />
-                                        <!-- eslint-disable svelte/no-navigation-without-resolve -- API endpoint, not a SvelteKit route -->
-                                        <a
-                                            class="dropdown-item"
-                                            href={`/api/report/${testId}/raw.eml`}
-                                            target="_blank"
-                                            onclick={() => (menuOpen = false)}
-                                        >
-                                            <i class="bi bi-file-earmark-text me-2"></i>
-                                            View Raw Email
-                                        </a>
-                                        <!-- eslint-enable svelte/no-navigation-without-resolve -->
-                                    </div>
-                                {/if}
+                                            <button
+                                                class="dropdown-item"
+                                                onclick={handleExportJSON}
+                                            >
+                                                <i class="bi bi-download me-2"></i>
+                                                Export JSON Report
+                                            </button>
+                                            <button
+                                                class="dropdown-item"
+                                                onclick={handleReanalyze}
+                                                disabled={reanalyzing}
+                                            >
+                                                <i class="bi bi-arrow-clockwise me-2"></i>
+                                                Reanalyze with Latest Version
+                                            </button>
+                                            <hr class="dropdown-divider" />
+                                            <!-- eslint-disable svelte/no-navigation-without-resolve -- API endpoint, not a SvelteKit route -->
+                                            <a
+                                                class="dropdown-item"
+                                                href={`/api/report/${testId}/raw.eml`}
+                                                target="_blank"
+                                                onclick={() => (menuOpen = false)}
+                                            >
+                                                <i class="bi bi-file-earmark-text me-2"></i>
+                                                View Raw Email
+                                            </a>
+                                            <!-- eslint-enable svelte/no-navigation-without-resolve -->
+                                        </div>
+                                    {/if}
+                                </div>
                             </div>
                         </div>
+                        <ScoreCard
+                            grade={report.grade}
+                            score={report.score}
+                            summary={report.summary}
+                            authentication={report.authentication}
+                            source={report.source}
+                            spamFilters={report}
+                            blacklists={report}
+                            {statuses}
+                            pending={reanalyzing}
+                        />
                     </div>
-                    <ScoreCard
-                        grade={report.grade}
-                        score={report.score}
-                        summary={report.summary}
-                        authentication={report.authentication}
-                        source={report.source}
-                        spamFilters={report}
-                        blacklists={report}
-                        {statuses}
-                        pending={reanalyzing}
-                    />
                 </div>
-            </div>
 
-            <!-- Summary -->
-            <div class="row mb-4">
-                <div class="col-12">
-                    <SummaryCard {report}>
-                        <div class="d-flex justify-content-end me-lg-5">
-                            <TinySurvey
-                                class="bg-primary-subtle rounded-4 p-3 text-center"
-                                source={report.id}
+                <!-- Summary -->
+                <div class="row mb-4">
+                    <div class="col-12">
+                        <SummaryCard {report}>
+                            <div class="d-flex justify-content-end me-lg-5">
+                                <TinySurvey
+                                    class="bg-primary-subtle rounded-4 p-3 text-center"
+                                    source={report.id}
+                                />
+                            </div>
+                        </SummaryCard>
+                    </div>
+                </div>
+
+                <!-- Received Chain -->
+                {#if report.header_analysis?.received_chain && report.header_analysis.received_chain.length > 0}
+                    <div class="row mb-4" id="received-chain">
+                        <div class="col-12">
+                            <EmailPathCard
+                                receivedChain={report.header_analysis.received_chain}
+                                issues={report.header_analysis.issues?.received_chain}
                             />
                         </div>
-                    </SummaryCard>
+                    </div>
+                {/if}
+
+                <!-- DNS Records -->
+                {#if report.dns_results}
+                    <div class="row mb-4" id="dns">
+                        <div class="col-12">
+                            <DnsRecordsCard
+                                alignmentIssues={report.header_analysis?.issues?.domain_alignment}
+                                dnsResults={report.dns_results}
+                                dnsGrade={report.summary?.dns_grade}
+                                dnsScore={report.summary?.dns_score}
+                                status={statuses.dns}
+                                open={opens("dns")}
+                            />
+                        </div>
+                    </div>
+                {/if}
+
+                <!-- Authentication Results -->
+                {#if report.authentication}
+                    <div class="row mb-4" id="authentication">
+                        <div class="col-12">
+                            <AuthenticationCard
+                                authentication={report.authentication}
+                                authenticationGrade={report.summary?.authentication_grade}
+                                authenticationScore={report.summary?.authentication_score}
+                                dnsResults={report.dns_results}
+                                alignment={report.header_analysis?.domain_alignment}
+                                inboundHop={report.header_analysis?.received_chain?.find(
+                                    (hop) => hop.inbound,
+                                )}
+                                source={report.source}
+                                authservId={report.authserv_id}
+                                status={statuses.authentication}
+                                open={opens("authentication")}
+                            />
+                        </div>
+                    </div>
+                {/if}
+
+                <!-- Blacklist Checks -->
+                {#if report.blacklists && Object.keys(report.blacklists).length > 0}
+                    <div class="row mb-4" id="blacklist">
+                        <div class="col-12">
+                            <BlacklistCard
+                                blacklists={report.blacklists}
+                                whitelists={report.whitelists}
+                                blacklistGrade={report.summary?.blacklist_grade}
+                                blacklistScore={report.summary?.blacklist_score}
+                                issues={report.blacklist_issues}
+                                status={statuses.blacklist}
+                                open={opens("blacklist")}
+                            />
+                        </div>
+                    </div>
+                {/if}
+
+                <!-- Domain Reputation -->
+                {#if report.domain_reputation}
+                    <div class="row mb-4" id="domain-reputation">
+                        <div class="col-12">
+                            <DomainReputationCard
+                                blacklist={report.domain_reputation}
+                                domain={report.dns_results?.from_domain ?? ""}
+                                class=""
+                            />
+                        </div>
+                    </div>
+                {/if}
+
+                <!-- Header Analysis -->
+                {#if report.header_analysis}
+                    <div class="row mb-4" id="header">
+                        <div class="col-12">
+                            <HeaderAnalysisCard
+                                authentication={report.authentication}
+                                dmarcRecord={report.dns_results?.dmarc_record}
+                                headerAnalysis={report.header_analysis}
+                                headerGrade={report.summary?.header_grade}
+                                headerScore={report.summary?.header_score}
+                                status={statuses.headers}
+                                open={opens("headers")}
+                            />
+                        </div>
+                    </div>
+                {/if}
+
+                <!-- Spam filter analysis -->
+                {#if report.spamassassin || report.rspamd || report.upstream_spam_verdicts?.length}
+                    <div class="row mb-4" id="spam">
+                        <div class="col-12">
+                            <SpamFiltersCard
+                                spamassassin={report.spamassassin}
+                                rspamd={report.rspamd}
+                                upstreamSpamVerdicts={report.upstream_spam_verdicts}
+                                spamGrade={report.summary?.spam_grade}
+                                spamScore={report.summary?.spam_score}
+                                adviceAnchors={adviceAnchorsBySymbol(
+                                    report.content_analysis,
+                                    report.attachment_analysis,
+                                    report.header_analysis,
+                                    report.dns_results,
+                                )}
+                                spamassassinAdviceAnchors={reverseDnsAdviceAnchors(
+                                    report.header_analysis,
+                                    report.dns_results,
+                                )}
+                                status={statuses.spam}
+                                open={opens("spam")}
+                            />
+                        </div>
+                    </div>
+                {/if}
+
+                <!-- Content Analysis -->
+                {#if report.content_analysis}
+                    <div class="row mb-4" id="content">
+                        <div class="col-12">
+                            <ContentAnalysisCard
+                                contentAnalysis={report.content_analysis}
+                                contentGrade={report.summary?.content_grade}
+                                contentScore={report.summary?.content_score}
+                                status={statuses.content}
+                                open={opens("content")}
+                            />
+                        </div>
+                    </div>
+                {/if}
+
+                <!-- Attachment Analysis -->
+                {#if report.attachment_analysis}
+                    <div class="row mb-4" id="attachments">
+                        <div class="col-12">
+                            <AttachmentAnalysisCard
+                                attachmentAnalysis={report.attachment_analysis}
+                                testId={report.test_id}
+                                onanalyzed={handleAttachedAnalyzed}
+                                attachmentsGrade={report.summary?.attachments_grade}
+                                attachmentsScore={report.summary?.attachments_score}
+                                status={statuses.attachments}
+                                open={opens("attachments") || attachesMessages}
+                            />
+                        </div>
+                    </div>
+                {/if}
+
+                <!-- Action Buttons -->
+                <div class="row">
+                    <div class="col-12 text-center">
+                        <a href={resolve("test/")} class="btn btn-primary btn-lg">
+                            <i class="bi bi-arrow-repeat me-2"></i>
+                            Test Another Email
+                        </a>
+                    </div>
                 </div>
             </div>
-
-            <!-- Received Chain -->
-            {#if report.header_analysis?.received_chain && report.header_analysis.received_chain.length > 0}
-                <div class="row mb-4" id="received-chain">
-                    <div class="col-12">
-                        <EmailPathCard
-                            receivedChain={report.header_analysis.received_chain}
-                            issues={report.header_analysis.issues?.received_chain}
-                        />
-                    </div>
-                </div>
-            {/if}
-
-            <!-- DNS Records -->
-            {#if report.dns_results}
-                <div class="row mb-4" id="dns">
-                    <div class="col-12">
-                        <DnsRecordsCard
-                            alignmentIssues={report.header_analysis?.issues?.domain_alignment}
-                            dnsResults={report.dns_results}
-                            dnsGrade={report.summary?.dns_grade}
-                            dnsScore={report.summary?.dns_score}
-                            status={statuses.dns}
-                            open={opens("dns")}
-                        />
-                    </div>
-                </div>
-            {/if}
-
-            <!-- Authentication Results -->
-            {#if report.authentication}
-                <div class="row mb-4" id="authentication">
-                    <div class="col-12">
-                        <AuthenticationCard
-                            authentication={report.authentication}
-                            authenticationGrade={report.summary?.authentication_grade}
-                            authenticationScore={report.summary?.authentication_score}
-                            dnsResults={report.dns_results}
-                            alignment={report.header_analysis?.domain_alignment}
-                            inboundHop={report.header_analysis?.received_chain?.find(
-                                (hop) => hop.inbound,
-                            )}
-                            source={report.source}
-                            authservId={report.authserv_id}
-                            status={statuses.authentication}
-                            open={opens("authentication")}
-                        />
-                    </div>
-                </div>
-            {/if}
-
-            <!-- Blacklist Checks -->
-            {#if report.blacklists && Object.keys(report.blacklists).length > 0}
-                <div class="row mb-4" id="blacklist">
-                    <div class="col-12">
-                        <BlacklistCard
-                            blacklists={report.blacklists}
-                            whitelists={report.whitelists}
-                            blacklistGrade={report.summary?.blacklist_grade}
-                            blacklistScore={report.summary?.blacklist_score}
-                            issues={report.blacklist_issues}
-                            status={statuses.blacklist}
-                            open={opens("blacklist")}
-                        />
-                    </div>
-                </div>
-            {/if}
-
-            <!-- Domain Reputation -->
-            {#if report.domain_reputation}
-                <div class="row mb-4" id="domain-reputation">
-                    <div class="col-12">
-                        <DomainReputationCard
-                            blacklist={report.domain_reputation}
-                            domain={report.dns_results?.from_domain ?? ""}
-                            class=""
-                        />
-                    </div>
-                </div>
-            {/if}
-
-            <!-- Header Analysis -->
-            {#if report.header_analysis}
-                <div class="row mb-4" id="header">
-                    <div class="col-12">
-                        <HeaderAnalysisCard
-                            authentication={report.authentication}
-                            dmarcRecord={report.dns_results?.dmarc_record}
-                            headerAnalysis={report.header_analysis}
-                            headerGrade={report.summary?.header_grade}
-                            headerScore={report.summary?.header_score}
-                            status={statuses.headers}
-                            open={opens("headers")}
-                        />
-                    </div>
-                </div>
-            {/if}
-
-            <!-- Spam filter analysis -->
-            {#if report.spamassassin || report.rspamd || report.upstream_spam_verdicts?.length}
-                <div class="row mb-4" id="spam">
-                    <div class="col-12">
-                        <SpamFiltersCard
-                            spamassassin={report.spamassassin}
-                            rspamd={report.rspamd}
-                            upstreamSpamVerdicts={report.upstream_spam_verdicts}
-                            spamGrade={report.summary?.spam_grade}
-                            spamScore={report.summary?.spam_score}
-                            adviceAnchors={adviceAnchorsBySymbol(
-                                report.content_analysis,
-                                report.attachment_analysis,
-                                report.header_analysis,
-                                report.dns_results,
-                            )}
-                            spamassassinAdviceAnchors={reverseDnsAdviceAnchors(
-                                report.header_analysis,
-                                report.dns_results,
-                            )}
-                            status={statuses.spam}
-                            open={opens("spam")}
-                        />
-                    </div>
-                </div>
-            {/if}
-
-            <!-- Content Analysis -->
-            {#if report.content_analysis}
-                <div class="row mb-4" id="content">
-                    <div class="col-12">
-                        <ContentAnalysisCard
-                            contentAnalysis={report.content_analysis}
-                            contentGrade={report.summary?.content_grade}
-                            contentScore={report.summary?.content_score}
-                            status={statuses.content}
-                            open={opens("content")}
-                        />
-                    </div>
-                </div>
-            {/if}
-
-            <!-- Attachment Analysis -->
-            {#if report.attachment_analysis}
-                <div class="row mb-4" id="attachments">
-                    <div class="col-12">
-                        <AttachmentAnalysisCard
-                            attachmentAnalysis={report.attachment_analysis}
-                            attachmentsGrade={report.summary?.attachments_grade}
-                            attachmentsScore={report.summary?.attachments_score}
-                            status={statuses.attachments}
-                            open={opens("attachments")}
-                        />
-                    </div>
-                </div>
-            {/if}
-
-            <!-- Action Buttons -->
-            <div class="row">
-                <div class="col-12 text-center">
-                    <a href={resolve("test/")} class="btn btn-primary btn-lg">
-                        <i class="bi bi-arrow-repeat me-2"></i>
-                        Test Another Email
-                    </a>
-                </div>
-            </div>
-        </div>
+        {/key}
     {/if}
 </div>
+
+<style>
+    /* The icon font sits its glyphs on the text baseline, which leaves them off the middle of
+       a button holding nothing else. */
+    .corner-button {
+        display: inline-flex;
+        align-items: center;
+        min-height: calc(1.5em + 2 * var(--bs-btn-padding-y) + 2 * var(--bs-btn-border-width));
+    }
+
+    .corner-button > i {
+        line-height: 1;
+    }
+
+    .corner-button > i::before {
+        display: block;
+    }
+</style>

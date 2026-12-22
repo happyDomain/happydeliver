@@ -22,11 +22,18 @@
 package storage
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+
+	"git.happydns.org/happyDeliver/internal/model"
+	"git.happydns.org/happyDeliver/internal/utils"
 )
 
 func TestGetReportSummary(t *testing.T) {
@@ -37,7 +44,7 @@ func TestGetReportSummary(t *testing.T) {
 	defer store.Close()
 
 	testID := uuid.New()
-	if _, err := store.CreateReport(testID, []byte("raw"), []byte(`{"score":85,"grade":"B","dns_results":{"from_domain":"example.com"}}`)); err != nil {
+	if _, err := store.CreateReport(testID, []byte("raw"), []byte(`{"score":85,"grade":"B","dns_results":{"from_domain":"example.com"}}`), nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -63,7 +70,7 @@ func TestGetReportJSON(t *testing.T) {
 
 	testID := uuid.New()
 	const report = `{"score":85,"grade":"B"}`
-	if _, err := store.CreateReport(testID, []byte("raw"), []byte(report)); err != nil {
+	if _, err := store.CreateReport(testID, []byte("raw"), []byte(report), nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -77,5 +84,282 @@ func TestGetReportJSON(t *testing.T) {
 
 	if _, err := store.GetReportJSON(uuid.New()); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown test: got error %v, want ErrNotFound", err)
+	}
+}
+
+func TestAttachedReportsExpireWithTheirParent(t *testing.T) {
+	store, err := NewStorage("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("NewStorage() error = %v", err)
+	}
+	defer store.Close()
+
+	parentID, childID, grandchildID := uuid.New(), uuid.New(), uuid.New()
+	received := time.Now().Add(-29 * 24 * time.Hour)
+	if _, err := CreateReportFromBackup(store, &Report{TestID: parentID, RawEmail: []byte("parent"), ReportJSON: []byte(`{}`), CreatedAt: received}); err != nil {
+		t.Fatal(err)
+	}
+	// Both analyzed on request, today
+	if _, err := store.CreateReport(childID, []byte("child"), []byte(`{}`), &parentID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateReport(grandchildID, []byte("grandchild"), []byte(`{}`), &childID); err != nil {
+		t.Fatal(err)
+	}
+	// Its parent is not stored: it is dated from now
+	aloneID, unknownID := uuid.New(), uuid.New()
+	if _, err := store.CreateReport(aloneID, []byte("alone"), []byte(`{}`), &unknownID); err != nil {
+		t.Fatal(err)
+	}
+
+	deleted, err := store.DeleteOldReports(received.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 3 {
+		t.Errorf("Deleted %d reports, expected the parent and both attached ones", deleted)
+	}
+	if exists, err := store.ReportExists(aloneID); err != nil || !exists {
+		t.Errorf("Recent report: exists = %v, error %v, expected it to be kept", exists, err)
+	}
+}
+
+func TestListReportSummariesLeavesOutAttachedReports(t *testing.T) {
+	store, err := NewStorage("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("NewStorage() error = %v", err)
+	}
+	defer store.Close()
+
+	parentID := uuid.New()
+	if _, err := store.CreateReport(uuid.New(), []byte("child"), []byte(`{"score":70,"grade":"C","source":"uploaded"}`), &parentID); err != nil {
+		t.Fatalf("CreateReport(child) error = %v", err)
+	}
+	if _, err := store.CreateReport(parentID, []byte("parent"), []byte(`{"score":90,"grade":"A","source":"received"}`), nil); err != nil {
+		t.Fatalf("CreateReport(parent) error = %v", err)
+	}
+
+	summaries, total, err := store.ListReportSummaries(0, 10)
+	if err != nil {
+		t.Fatalf("ListReportSummaries() error = %v", err)
+	}
+	if total != 1 || len(summaries) != 1 {
+		t.Fatalf("Listed %d of %d reports, expected only the parent", len(summaries), total)
+	}
+	if summaries[0].Grade == nil || *summaries[0].Grade != "A" {
+		t.Errorf("Listed grade %v, expected the parent's", summaries[0].Grade)
+	}
+}
+
+// parentJSON is the report of a message attaching the messages aa and bb.
+const parentJSON = `{"attachment_analysis":{"has_attachments":true,"attachments":[` +
+	`{"sha256":"aa","size":1,"attached_report_missing":"pending"},` +
+	`{"sha256":"bb","size":1,"attached_report_missing":"pending"}]}}`
+
+func attachedEmail() *model.AttachedEmail {
+	return &model.AttachedEmail{TestID: uuid.New(), RawEmail: []byte("raw"), Report: &model.Report{Score: utils.PtrTo(70)}}
+}
+
+func storedReport(t *testing.T, store Storage, id uuid.UUID) *model.Report {
+	t.Helper()
+	reportJSON, err := store.GetReportJSON(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report model.Report
+	if err := json.Unmarshal(reportJSON, &report); err != nil {
+		t.Fatal(err)
+	}
+	return &report
+}
+
+func TestLinkAttached(t *testing.T) {
+	store, err := NewStorage("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	parentID := uuid.New()
+	if _, err := store.CreateReport(parentID, []byte("raw"), []byte(parentJSON), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Both links, and a reanalysis started before them, at the same time
+	var wg sync.WaitGroup
+	for _, sum := range []string{"aa", "bb"} {
+		wg.Go(func() {
+			if _, err := store.LinkAttached(parentID, sum, attachedEmail()); err != nil {
+				t.Errorf("LinkAttached(%s) error = %v", sum, err)
+			}
+		})
+	}
+	wg.Go(func() {
+		if _, err := store.ReplaceReport(parentID, []byte(strings.Replace(parentJSON, "{", `{"score":12,`, 1))); err != nil {
+			t.Errorf("ReplaceReport() error = %v", err)
+		}
+	})
+	wg.Wait()
+
+	parent := storedReport(t, store, parentID)
+	first := parent.AttachedReportOf("aa")
+	if first == nil || parent.AttachedReportOf("bb") == nil {
+		t.Fatalf("Lost a link: %+v", *parent.AttachmentAnalysis.Attachments)
+	}
+	if parent.Score == nil || *parent.Score != 12 {
+		t.Errorf("Lost the reanalysis: score %v", parent.Score)
+	}
+
+	second := attachedEmail()
+	if link, err := store.LinkAttached(parentID, "aa", second); err != nil || link.Id != first.Id {
+		t.Errorf("Second report linked: %v, error %v, expected the first one", link, err)
+	}
+	orphan := attachedEmail()
+	if _, err := store.LinkAttached(parentID, "cc", orphan); !errors.Is(err, model.ErrNoSuchAttachedMessage) {
+		t.Errorf("Unknown message: error = %v", err)
+	}
+	if _, err := store.LinkAttached(uuid.New(), "aa", orphan); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Unknown parent: error = %v", err)
+	}
+	for _, dropped := range []*model.AttachedEmail{second, orphan} {
+		if exists, err := store.ReportExists(dropped.TestID); err != nil || exists {
+			t.Errorf("A report that is not linked was stored (error %v)", err)
+		}
+	}
+	if err := store.SetAttachedMissing(parentID, "aa", model.AttachedReportMissingError); err != nil {
+		t.Fatal(err)
+	}
+	if storedReport(t, store, parentID).AttachedReportOf("aa") == nil {
+		t.Error("A failure replaced the link")
+	}
+}
+
+func TestAbandonPendingAttached(t *testing.T) {
+	store, err := NewStorage("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	parentID := uuid.New()
+	if _, err := store.CreateReport(parentID, []byte("raw"), []byte(parentJSON), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateReport(uuid.New(), []byte("raw"), []byte(`{"score":1}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.LinkAttached(parentID, "aa", attachedEmail()); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []int{1, 0} {
+		if n, err := store.AbandonPendingAttached(); err != nil || n != want {
+			t.Errorf("AbandonPendingAttached() = %d, %v, expected %d", n, err, want)
+		}
+	}
+	checks := *storedReport(t, store, parentID).AttachmentAnalysis.Attachments
+	if checks[0].AttachedReport == nil {
+		t.Error("Lost the link of the message already analyzed")
+	}
+	if m := checks[1].AttachedReportMissing; m == nil || *m != model.AttachedReportMissingNotRequested {
+		t.Errorf("Pending message left as %v, expected not_requested", m)
+	}
+}
+
+func TestReplaceReportRefreshesItsParent(t *testing.T) {
+	store, err := NewStorage("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	parentID := uuid.New()
+	if _, err := store.CreateReport(parentID, []byte("raw"), []byte(parentJSON), nil); err != nil {
+		t.Fatal(err)
+	}
+	child, sibling := attachedEmail(), attachedEmail()
+	for sum, attached := range map[string]*model.AttachedEmail{"aa": child, "bb": sibling} {
+		if _, err := store.LinkAttached(parentID, sum, attached); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	reanalyzed := `{"score":95,"grade":"A","parent_id":"` + utils.UUIDToBase32(parentID) + `"}`
+	if _, err := store.ReplaceReport(child.TestID, []byte(reanalyzed)); err != nil {
+		t.Fatal(err)
+	}
+	parent := storedReport(t, store, parentID)
+	link := parent.AttachedReportOf("aa")
+	if link.Id != utils.UUIDToBase32(child.TestID) || link.Score == nil || *link.Score != 95 || link.Grade == nil || *link.Grade != "A" {
+		t.Errorf("Parent links to %+v, expected the new score and grade", link)
+	}
+	if other := parent.AttachedReportOf("bb"); other.Score == nil || *other.Score != 70 {
+		t.Errorf("Link to the other attached message changed: %+v", other)
+	}
+
+	// Whose parent is gone
+	orphan := strings.Replace(reanalyzed, utils.UUIDToBase32(parentID), utils.UUIDToBase32(uuid.New()), 1)
+	if _, err := store.ReplaceReport(child.TestID, []byte(orphan)); err != nil {
+		t.Errorf("Without its parent: error = %v", err)
+	}
+	if score := storedReport(t, store, child.TestID).Score; score == nil || *score != 95 {
+		t.Errorf("Without its parent: score %v, expected 95", score)
+	}
+}
+
+// outdate makes a stored report one that no longer decodes, as after a change
+// of schema.
+func outdate(t *testing.T, store Storage, id uuid.UUID) {
+	t.Helper()
+	res := store.(*DBStorage).db.Model(&Report{}).Where("test_id = ?", id).UpdateColumn("report_json", []byte(`{"score":"outdated"}`))
+	if res.Error != nil || res.RowsAffected != 1 {
+		t.Fatalf("Updated %d reports, error = %v", res.RowsAffected, res.Error)
+	}
+}
+
+func TestAbandonPendingAttachedSkipsUnreadableReports(t *testing.T) {
+	store, err := NewStorage("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	// Readable ones on both sides, whatever the order they are listed in
+	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
+	for _, id := range ids {
+		if _, err := store.CreateReport(id, []byte("raw"), []byte(parentJSON), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outdate(t, store, ids[1])
+
+	if n, err := store.AbandonPendingAttached(); n != 2 || !errors.Is(err, ErrUnreadableReport) {
+		t.Errorf("AbandonPendingAttached() = %d, %v, expected 2 and the unreadable report", n, err)
+	}
+	for _, id := range []uuid.UUID{ids[0], ids[2]} {
+		if pending := storedReport(t, store, id).PendingAttached(); len(pending) != 0 {
+			t.Errorf("Report %s still has %v pending", id, pending)
+		}
+	}
+}
+
+func TestReplaceReportWithUnreadableParent(t *testing.T) {
+	store, err := NewStorage("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	parentID := uuid.New()
+	if _, err := store.CreateReport(parentID, []byte("raw"), []byte(parentJSON), nil); err != nil {
+		t.Fatal(err)
+	}
+	child := attachedEmail()
+	if _, err := store.LinkAttached(parentID, "aa", child); err != nil {
+		t.Fatal(err)
+	}
+	outdate(t, store, parentID)
+
+	reanalyzed := `{"score":95,"parent_id":"` + utils.UUIDToBase32(parentID) + `"}`
+	if _, err := store.ReplaceReport(child.TestID, []byte(reanalyzed)); err != nil {
+		t.Fatalf("ReplaceReport() error = %v", err)
+	}
+	if score := storedReport(t, store, child.TestID).Score; score == nil || *score != 95 {
+		t.Errorf("Score %v, expected 95", score)
 	}
 }

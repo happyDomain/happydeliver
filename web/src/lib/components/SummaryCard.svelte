@@ -634,8 +634,13 @@
         {/if}
         {#if isUploadedMessage(report.source)}
             <div class="alert alert-info mb-3 small" role="alert">
-                <i class="bi bi-file-earmark-arrow-up me-2"></i>
-                <strong>This report comes from an uploaded file.</strong>
+                {#if report.parent_id}
+                    <i class="bi bi-paperclip me-2"></i>
+                    <strong>This message was attached to another one.</strong>
+                {:else}
+                    <i class="bi bi-file-earmark-arrow-up me-2"></i>
+                    <strong>This report comes from an uploaded file.</strong>
+                {/if}
                 <p class="mb-0 mt-1">
                     The message was not delivered to this instance, so everything the receiving mail
                     server normally measures (SPF, DKIM, DMARC, ARC, BIMI, reverse DNS, transport

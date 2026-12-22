@@ -23,6 +23,8 @@ package analyzer
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -36,6 +38,7 @@ import (
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/reputation"
+	"git.happydns.org/happyDeliver/internal/utils"
 
 	"git.happydns.org/happyDeliver/pkg/mailmsg"
 	"git.happydns.org/happyDeliver/pkg/urlprobe"
@@ -83,7 +86,9 @@ type AnalysisResult struct {
 	Report  *model.Report
 }
 
-// AnalyzeEmailBytes performs complete email analysis from raw bytes
+// AnalyzeEmailBytes performs complete email analysis from raw bytes. The
+// messages it attaches are not analyzed: the report only marks those that can
+// be, for the caller to decide.
 func (a *EmailAnalyzer) AnalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, opts AnalysisOptions) (*AnalysisResult, error) {
 	// Parse the email
 	emailMsg, err := mailmsg.Parse(rawEmail)
@@ -96,12 +101,52 @@ func (a *EmailAnalyzer) AnalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, opt
 
 	// Generate the report
 	report := a.generator.GenerateReport(testID, results)
+	if opts.ParentID != nil {
+		report.ParentId = utils.PtrTo(utils.UUIDToBase32(*opts.ParentID))
+	}
+	markAttachedMessages(report, emailMsg)
 
 	return &AnalysisResult{
 		Email:   emailMsg,
 		Results: results,
 		Report:  report,
 	}, nil
+}
+
+// sha256Hex returns the SHA-256 of raw as the attachment checks write it.
+func sha256Hex(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// markAttachedMessages records on the attachment check of each message email
+// attaches directly that it has no report but can be analyzed on request.
+func markAttachedMessages(report *model.Report, email *mailmsg.Message) {
+	if report.AttachmentAnalysis == nil || report.AttachmentAnalysis.Attachments == nil {
+		return
+	}
+	direct := map[string]bool{}
+	for _, part := range email.GetAttachedMessages() {
+		direct[sha256Hex(part.DecodedBytes())] = true
+	}
+	for i := range *report.AttachmentAnalysis.Attachments {
+		if check := &(*report.AttachmentAnalysis.Attachments)[i]; direct[check.Sha256] {
+			check.AttachedReportMissing = utils.PtrTo(model.AttachedReportMissingNotRequested)
+		}
+	}
+}
+
+// analyzeAttached analyzes under a new test ID a message attached to the one
+// of parentID.
+func (a *EmailAnalyzer) analyzeAttached(raw []byte, parentID uuid.UUID) (*model.AttachedEmail, error) {
+	id := uuid.New()
+	// Its authentication verdicts come from whichever server handled it
+	// first, not from this instance's MTA: just as in an uploaded file.
+	result, err := a.AnalyzeEmailBytes(raw, id, AnalysisOptions{Source: model.ReportSourceUploaded, ParentID: &parentID})
+	if err != nil {
+		return nil, err
+	}
+	return &model.AttachedEmail{TestID: id, RawEmail: raw, Report: result.Report}, nil
 }
 
 // APIAdapter adapts the EmailAnalyzer to work with the API package
@@ -131,17 +176,57 @@ func (a *APIAdapter) LimitProbes(gate *urlprobe.Gate) {
 	a.analyzer.LimitProbes(gate)
 }
 
-// AnalyzeEmailBytes performs analysis and returns JSON bytes directly
+// AnalyzeEmailBytes runs EmailAnalyzer.AnalyzeEmailBytes and returns the report.
 //
 // The source is taken as a plain model value rather than an AnalysisOptions so that the API
 // package does not have to depend on this one.
-func (a *APIAdapter) AnalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, source model.ReportSource) ([]byte, error) {
+func (a *APIAdapter) AnalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, source model.ReportSource) (*model.Report, error) {
 	result, err := a.analyzer.AnalyzeEmailBytes(rawEmail, testID, AnalysisOptions{Source: source})
 	if err != nil {
 		return nil, err
 	}
 
-	// Marshal report to JSON
+	return result.Report, nil
+}
+
+// AnalyzeAttached analyzes the message with this SHA-256 that rawEmail, the
+// message of parentID, attaches directly. It returns
+// model.ErrNoSuchAttachedMessage when there is none.
+func (a *APIAdapter) AnalyzeAttached(rawEmail []byte, parentID uuid.UUID, sha256 string) (*model.AttachedEmail, error) {
+	email, err := mailmsg.Parse(rawEmail)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse email: %w", err)
+	}
+	for _, part := range email.GetAttachedMessages() {
+		if raw := part.DecodedBytes(); sha256Hex(raw) == sha256 {
+			return a.analyzer.analyzeAttached(raw, parentID)
+		}
+	}
+	return nil, model.ErrNoSuchAttachedMessage
+}
+
+// ReanalyzeEmailBytes keeps the parent of the previous report. The attached
+// messages are not analyzed again, since each can be reanalyzed on its own:
+// what became of them is for the storage to keep.
+func (a *APIAdapter) ReanalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, source model.ReportSource, previousJSON []byte) ([]byte, error) {
+	opts := AnalysisOptions{Source: source}
+
+	// Nothing else is decoded, for a report made under another schema not to
+	// lose its parent
+	var previous struct {
+		ParentID string `json:"parent_id"`
+	}
+	if err := json.Unmarshal(previousJSON, &previous); err == nil && previous.ParentID != "" {
+		if id, err := utils.Base32ToUUID(previous.ParentID); err == nil {
+			opts.ParentID = &id
+		}
+	}
+
+	result, err := a.analyzer.AnalyzeEmailBytes(rawEmail, testID, opts)
+	if err != nil {
+		return nil, err
+	}
+
 	reportJSON, err := json.Marshal(result.Report)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal report: %w", err)

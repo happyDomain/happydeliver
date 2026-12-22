@@ -22,6 +22,7 @@
 package receiver
 
 import (
+	"encoding/json"
 	"errors"
 	"net/mail"
 	"slices"
@@ -31,6 +32,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"git.happydns.org/happyDeliver/internal/attached"
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/quota"
@@ -44,15 +46,17 @@ type mockStorage struct {
 	reportExistsErr error
 	createErr       error
 
-	existsCalls   int
-	createdEmails [][]byte
+	existsCalls    int
+	createdEmails  [][]byte
+	createdReports [][]byte
 }
 
-func (m *mockStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte) (*storage.Report, error) {
+func (m *mockStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte, parentID *uuid.UUID) (*storage.Report, error) {
 	if m.createErr != nil {
 		return nil, m.createErr
 	}
 	m.createdEmails = append(m.createdEmails, rawEmail)
+	m.createdReports = append(m.createdReports, reportJSON)
 	return &storage.Report{TestID: testID, RawEmail: rawEmail, ReportJSON: reportJSON}, nil
 }
 
@@ -69,7 +73,19 @@ func (m *mockStorage) ReportExists(testID uuid.UUID) (bool, error) {
 	return m.reportExists, m.reportExistsErr
 }
 
-func (m *mockStorage) UpdateReport(testID uuid.UUID, reportJSON []byte) error { return nil }
+func (m *mockStorage) ReplaceReport(testID uuid.UUID, reportJSON []byte) ([]byte, error) {
+	return reportJSON, nil
+}
+
+func (m *mockStorage) LinkAttached(uuid.UUID, string, *model.AttachedEmail) (*model.AttachedReport, error) {
+	return nil, errors.New("not implemented")
+}
+
+func (m *mockStorage) SetAttachedMissing(uuid.UUID, string, model.AttachedReportMissing) error {
+	return nil
+}
+
+func (m *mockStorage) AbandonPendingAttached() (int, error) { return 0, nil }
 
 func (m *mockStorage) DeleteOldReports(olderThan time.Time) (int64, error) { return 0, nil }
 
@@ -191,6 +207,46 @@ func TestProcessEmailBytesSuccess(t *testing.T) {
 	}
 	if string(store.createdEmails[0]) != string(raw) {
 		t.Errorf("stored raw email does not match the input")
+	}
+}
+
+func TestProcessEmailBytesAttachedMessage(t *testing.T) {
+	store := &mockStorage{reportExists: false}
+	r := NewEmailReceiver(store, testConfig())
+	// Never started: the email must not wait for it
+	r.AnalyzeAttached(attached.NewQueue(store, nil, 1, nil))
+	id := uuid.New()
+	raw := []byte("From: forwarder@example.com\r\n" +
+		"Subject: Fwd: hi\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: multipart/mixed; boundary=\"OUTER\"\r\n" +
+		"\r\n" +
+		"--OUTER\r\n" +
+		"Content-Type: text/plain\r\n" +
+		"\r\n" +
+		"See below.\r\n" +
+		"--OUTER\r\n" +
+		"Content-Type: message/rfc822\r\n" +
+		"Content-Disposition: attachment; filename=\"hi.eml\"\r\n" +
+		"\r\n" +
+		"From: original@example.com\r\n" +
+		"Subject: hi\r\n" +
+		"\r\n" +
+		"body\r\n" +
+		"--OUTER--\r\n")
+	if err := r.ProcessEmailBytes(raw, testRecipient(id)); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(store.createdReports) != 1 {
+		t.Fatalf("expected only the email's own report to be stored, got %d", len(store.createdReports))
+	}
+	var report model.Report
+	if err := json.Unmarshal(store.createdReports[0], &report); err != nil {
+		t.Fatal(err)
+	}
+	if pending := report.PendingAttached(); len(pending) != 1 {
+		t.Errorf("expected the attached message to be pending, got %v", pending)
 	}
 }
 

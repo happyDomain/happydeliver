@@ -22,8 +22,10 @@
 package storage
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/google/uuid"
@@ -38,16 +40,49 @@ import (
 var (
 	ErrNotFound      = errors.New("not found")
 	ErrAlreadyExists = errors.New("already exists")
+	// ErrUnreadableReport is returned for a stored report that does not decode,
+	// such as one made under another schema. Reanalyzing it replaces it.
+	ErrUnreadableReport = errors.New("unreadable report")
 )
+
+// parseStored decodes a stored report.
+func parseStored(storedJSON []byte) (*model.Report, error) {
+	var report model.Report
+	if err := json.Unmarshal(storedJSON, &report); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnreadableReport, err)
+	}
+	return &report, nil
+}
 
 // Storage interface defines operations for persisting and retrieving data
 type Storage interface {
 	// Report operations
-	CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte) (*Report, error)
+	// CreateReport stores a report. parentID is the test ID of the report
+	// whose message attached this one, nil otherwise; reports with a parent
+	// are left out of ListReportSummaries, and expire along with their parent
+	// when it is already stored.
+	CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte, parentID *uuid.UUID) (*Report, error)
 	GetReport(testID uuid.UUID) (reportJSON []byte, rawEmail []byte, err error)
 	GetReportJSON(testID uuid.UUID) ([]byte, error)
 	ReportExists(testID uuid.UUID) (bool, error)
-	UpdateReport(testID uuid.UUID, reportJSON []byte) error
+	// ReplaceReport stores the report of a reanalysis and returns it as
+	// stored: with what became of the attached messages, which may have changed
+	// while the reanalysis ran. The parent of an attached message gets its new
+	// score and grade.
+	ReplaceReport(testID uuid.UUID, reportJSON []byte) ([]byte, error)
+	// LinkAttached stores the report of an attached message and links it from
+	// its parent's, both or neither. When the parent links to one already,
+	// attached is dropped and that link returned. A parent without a check of
+	// this SHA-256 to link from gets model.ErrNoSuchAttachedMessage.
+	LinkAttached(parentID uuid.UUID, sha256 string, attached *model.AttachedEmail) (*model.AttachedReport, error)
+	// SetAttachedMissing records why an attached message has no report, unless
+	// it got one meanwhile.
+	SetAttachedMissing(parentID uuid.UUID, sha256 string, reason model.AttachedReportMissing) error
+	// AbandonPendingAttached leaves to be requested the attached messages still
+	// pending, and returns how many reports had some. Meant for the start of
+	// the server, when no analysis can be running. A report that fails does not
+	// stop the others: the count holds along with the error.
+	AbandonPendingAttached() (int, error)
 	DeleteOldReports(olderThan time.Time) (int64, error)
 	ListReportSummaries(offset, limit int) ([]model.TestSummary, int64, error)
 	GetReportSummary(testID uuid.UUID) (*model.TestSummary, error)
@@ -88,14 +123,36 @@ func NewStorage(dbType, dsn string) (Storage, error) {
 }
 
 // CreateReport creates a new report for a test
-func (s *DBStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte) (*Report, error) {
+func (s *DBStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte, parentID *uuid.UUID) (*Report, error) {
+	return createReport(s.db, testID, rawEmail, reportJSON, parentID)
+}
+
+func createReport(db *gorm.DB, testID uuid.UUID, rawEmail []byte, reportJSON []byte, parentID *uuid.UUID) (*Report, error) {
 	dbReport := &Report{
 		TestID:     testID,
 		RawEmail:   rawEmail,
 		ReportJSON: reportJSON,
+		ParentID:   parentID,
 	}
 
-	if err := s.db.Create(dbReport).Error; err != nil {
+	var report model.Report
+	if err := json.Unmarshal(reportJSON, &report); err == nil {
+		dbReport.AttachedPending = len(report.PendingAttached()) > 0
+	}
+
+	// A message analyzed on request, long after its parent, must not outlive
+	// it: it would link back to a missing report, and keep part of an email
+	// past its retention.
+	if parentID != nil {
+		var parent Report
+		if err := db.Select("created_at").Where("test_id = ?", *parentID).Limit(1).Find(&parent).Error; err != nil {
+			return nil, fmt.Errorf("failed to get parent report: %w", err)
+		}
+		// Left zero without a stored parent, for GORM to set it to now
+		dbReport.CreatedAt = parent.CreatedAt
+	}
+
+	if err := db.Create(dbReport).Error; err != nil {
 		return nil, fmt.Errorf("failed to create report: %w", err)
 	}
 
@@ -138,16 +195,168 @@ func (s *DBStorage) GetReportJSON(testID uuid.UUID) ([]byte, error) {
 	return dbReport.ReportJSON, nil
 }
 
-// UpdateReport updates the report JSON for an existing test ID
-func (s *DBStorage) UpdateReport(testID uuid.UUID, reportJSON []byte) error {
-	result := s.db.Model(&Report{}).Where("test_id = ?", testID).Update("report_json", reportJSON)
-	if result.Error != nil {
-		return fmt.Errorf("failed to update report: %w", result.Error)
+// modifyReport replaces the stored report of a test by the one modify makes of
+// it. No other change to that report can happen in between, even from another
+// process.
+func (s *DBStorage) modifyReport(testID uuid.UUID, modify func(tx *gorm.DB, storedJSON []byte) (*model.Report, error)) (reportJSON []byte, err error) {
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		row := func() *gorm.DB { return tx.Model(&Report{}).Where("test_id = ?", testID) }
+
+		// Writing first, even nothing new, takes the lock ahead of the read:
+		// on the row with PostgreSQL, on the database with SQLite, which would
+		// otherwise refuse to upgrade one of two concurrent readers.
+		lock := row().UpdateColumn("test_id", testID)
+		if lock.Error != nil {
+			return fmt.Errorf("failed to lock report: %w", lock.Error)
+		}
+		if lock.RowsAffected == 0 {
+			return ErrNotFound
+		}
+
+		var stored Report
+		if err := row().Select("report_json").Take(&stored).Error; err != nil {
+			return fmt.Errorf("failed to get report: %w", err)
+		}
+
+		report, err := modify(tx, stored.ReportJSON)
+		if err != nil {
+			return err
+		}
+		if reportJSON, err = json.Marshal(report); err != nil {
+			return fmt.Errorf("failed to marshal report: %w", err)
+		}
+		if err := row().Updates(map[string]any{
+			"report_json":      reportJSON,
+			"attached_pending": len(report.PendingAttached()) > 0,
+		}).Error; err != nil {
+			return fmt.Errorf("failed to update report: %w", err)
+		}
+		return nil
+	})
+	return reportJSON, err
+}
+
+// ReplaceReport: see Storage.
+func (s *DBStorage) ReplaceReport(testID uuid.UUID, reportJSON []byte) ([]byte, error) {
+	var report model.Report
+	if err := json.Unmarshal(reportJSON, &report); err != nil {
+		return nil, fmt.Errorf("failed to parse report: %w", err)
 	}
-	if result.RowsAffected == 0 {
-		return ErrNotFound
+	return s.modifyReport(testID, func(tx *gorm.DB, storedJSON []byte) (*model.Report, error) {
+		// A report too old to be read has no attached report to keep
+		if stored, err := parseStored(storedJSON); err == nil {
+			report.KeepAttached(stored)
+		}
+		if err := refreshParent(tx, testID, &report); err != nil {
+			return nil, err
+		}
+		return &report, nil
+	})
+}
+
+// refreshParent updates what the parent of report, if any, says of it.
+func refreshParent(tx *gorm.DB, testID uuid.UUID, report *model.Report) error {
+	if report.ParentId == nil {
+		return nil
 	}
-	return nil
+	parentID, err := utils.Base32ToUUID(*report.ParentId)
+	if err != nil {
+		return fmt.Errorf("failed to parse parent ID: %w", err)
+	}
+
+	link := (&model.AttachedEmail{TestID: testID, Report: report}).Link()
+	_, err = (&DBStorage{db: tx}).modifyReport(parentID, func(_ *gorm.DB, storedJSON []byte) (*model.Report, error) {
+		parent, err := parseStored(storedJSON)
+		if err != nil {
+			return nil, err
+		}
+		parent.RefreshAttachedReport(link)
+		return parent, nil
+	})
+	if errors.Is(err, ErrNotFound) {
+		return nil // expired
+	}
+	if errors.Is(err, ErrUnreadableReport) {
+		log.Printf("Report %s not updated with the reanalysis of its attached message %s: %v", parentID, testID, err)
+		return nil
+	}
+	return err
+}
+
+// errAlreadyLinked ends the transaction of LinkAttached with nothing to write.
+var errAlreadyLinked = errors.New("already linked")
+
+// LinkAttached: see Storage.
+func (s *DBStorage) LinkAttached(parentID uuid.UUID, sha256 string, attached *model.AttachedEmail) (*model.AttachedReport, error) {
+	attachedJSON, err := json.Marshal(attached.Report)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal attached report: %w", err)
+	}
+
+	link := attached.Link()
+	_, err = s.modifyReport(parentID, func(tx *gorm.DB, storedJSON []byte) (*model.Report, error) {
+		parent, err := parseStored(storedJSON)
+		if err != nil {
+			return nil, err
+		}
+		if existing := parent.AttachedReportOf(sha256); existing != nil {
+			link = existing
+			return nil, errAlreadyLinked
+		}
+		if !parent.HasAttachment(sha256) {
+			return nil, model.ErrNoSuchAttachedMessage
+		}
+		if _, err := createReport(tx, attached.TestID, attached.RawEmail, attachedJSON, &parentID); err != nil {
+			return nil, err
+		}
+		parent.LinkAttachedReport(sha256, link)
+		return parent, nil
+	})
+	if err != nil && !errors.Is(err, errAlreadyLinked) {
+		return nil, err
+	}
+	return link, nil
+}
+
+// SetAttachedMissing: see Storage.
+func (s *DBStorage) SetAttachedMissing(parentID uuid.UUID, sha256 string, reason model.AttachedReportMissing) error {
+	_, err := s.modifyReport(parentID, func(_ *gorm.DB, storedJSON []byte) (*model.Report, error) {
+		parent, err := parseStored(storedJSON)
+		if err != nil {
+			return nil, err
+		}
+		parent.SetAttachedMissing(sha256, reason)
+		return parent, nil
+	})
+	return err
+}
+
+// AbandonPendingAttached: see Storage.
+func (s *DBStorage) AbandonPendingAttached() (int, error) {
+	var testIDs []uuid.UUID
+	if err := s.db.Model(&Report{}).Where("attached_pending = ?", true).Pluck("test_id", &testIDs).Error; err != nil {
+		return 0, fmt.Errorf("failed to list reports with pending attached messages: %w", err)
+	}
+	var abandoned int
+	var errs []error
+	for _, testID := range testIDs {
+		_, err := s.modifyReport(testID, func(_ *gorm.DB, storedJSON []byte) (*model.Report, error) {
+			report, err := parseStored(storedJSON)
+			if err != nil {
+				return nil, err
+			}
+			for _, sha256 := range report.PendingAttached() {
+				report.SetAttachedMissing(sha256, model.AttachedReportMissingNotRequested)
+			}
+			return report, nil
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("report %s: %w", testID, err))
+			continue
+		}
+		abandoned++
+	}
+	return abandoned, errors.Join(errs...)
 }
 
 // DeleteOldReports deletes reports older than the specified time
@@ -216,7 +425,9 @@ func (r reportSummaryRow) summary() model.TestSummary {
 // ListReportSummaries returns a paginated list of lightweight report summaries
 func (s *DBStorage) ListReportSummaries(offset, limit int) ([]model.TestSummary, int64, error) {
 	var total int64
-	if err := s.db.Model(&Report{}).Count(&total).Error; err != nil {
+	// The reports of attached messages are reached from the report of the
+	// message that attaches them, not listed on their own.
+	if err := s.db.Model(&Report{}).Where("parent_id IS NULL").Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("failed to count reports: %w", err)
 	}
 
@@ -232,6 +443,7 @@ func (s *DBStorage) ListReportSummaries(offset, limit int) ([]model.TestSummary,
 	var rows []reportSummaryRow
 	err = s.db.Model(&Report{}).
 		Select(selectExpr).
+		Where("parent_id IS NULL").
 		Order("created_at DESC").
 		Offset(offset).
 		Limit(limit).

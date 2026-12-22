@@ -40,6 +40,7 @@ import (
 	blacklist "git.happydns.org/checker-blacklist/checker"
 	sdk "git.happydns.org/checker-sdk-go/checker"
 
+	"git.happydns.org/happyDeliver/internal/attached"
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/mailservers"
 	"git.happydns.org/happyDeliver/internal/model"
@@ -58,6 +59,7 @@ const sampleEML = "From: sender@example.net\r\n" +
 type fakeStorage struct {
 	reports    map[uuid.UUID][]byte
 	rawEmails  map[uuid.UUID][]byte
+	parents    map[uuid.UUID]*uuid.UUID
 	createErr  error
 	updateErr  error
 	existsErr  error
@@ -68,16 +70,18 @@ func newFakeStorage() *fakeStorage {
 	return &fakeStorage{
 		reports:   map[uuid.UUID][]byte{},
 		rawEmails: map[uuid.UUID][]byte{},
+		parents:   map[uuid.UUID]*uuid.UUID{},
 	}
 }
 
-func (f *fakeStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte) (*storage.Report, error) {
+func (f *fakeStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte, parentID *uuid.UUID) (*storage.Report, error) {
 	if f.createErr != nil {
 		return nil, f.createErr
 	}
 	f.lastCreate = testID
 	f.reports[testID] = reportJSON
 	f.rawEmails[testID] = rawEmail
+	f.parents[testID] = parentID
 	return &storage.Report{TestID: testID, RawEmail: rawEmail, ReportJSON: reportJSON}, nil
 }
 
@@ -105,13 +109,40 @@ func (f *fakeStorage) ReportExists(testID uuid.UUID) (bool, error) {
 	return ok, nil
 }
 
-func (f *fakeStorage) UpdateReport(testID uuid.UUID, reportJSON []byte) error {
+func (f *fakeStorage) ReplaceReport(testID uuid.UUID, reportJSON []byte) ([]byte, error) {
 	if f.updateErr != nil {
-		return f.updateErr
+		return nil, f.updateErr
 	}
 	f.reports[testID] = reportJSON
+	return reportJSON, nil
+}
+
+func (f *fakeStorage) LinkAttached(parentID uuid.UUID, sha256 string, attached *model.AttachedEmail) (*model.AttachedReport, error) {
+	var parent model.Report
+	if err := json.Unmarshal(f.reports[parentID], &parent); err != nil {
+		return nil, err
+	}
+	if link := parent.AttachedReportOf(sha256); link != nil {
+		return link, nil
+	}
+	reportJSON, err := json.Marshal(attached.Report)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := f.CreateReport(attached.TestID, attached.RawEmail, reportJSON, &parentID); err != nil {
+		return nil, err
+	}
+	link := attached.Link()
+	parent.LinkAttachedReport(sha256, link)
+	f.reports[parentID], err = json.Marshal(parent)
+	return link, err
+}
+
+func (f *fakeStorage) SetAttachedMissing(uuid.UUID, string, model.AttachedReportMissing) error {
 	return nil
 }
+
+func (f *fakeStorage) AbandonPendingAttached() (int, error) { return 0, nil }
 
 func (f *fakeStorage) DeleteOldReports(olderThan time.Time) (int64, error) { return 0, nil }
 
@@ -131,6 +162,14 @@ type fakeAnalyzer struct {
 	lastRaw    []byte
 	err        error
 
+	// attachment is the analysis of the attachments of the analyzed email.
+	attachment *model.AttachmentAnalysis
+	// lastPrevious is the stored report ReanalyzeEmailBytes was last handed.
+	lastPrevious []byte
+	// attachedCalls counts the calls to AnalyzeAttached, which runs duringAttached, if set.
+	attachedCalls  int
+	duringAttached func(parentID uuid.UUID)
+
 	lastBIMIDomain    string
 	lastBIMISelector  string
 	lastBIMILocalPart string
@@ -140,19 +179,40 @@ type fakeAnalyzer struct {
 	lastDomain string
 }
 
-func (f *fakeAnalyzer) AnalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, source model.ReportSource) ([]byte, error) {
+func (f *fakeAnalyzer) AnalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, source model.ReportSource) (*model.Report, error) {
 	f.lastSource = source
 	f.lastRaw = rawEmail
 	if f.err != nil {
 		return nil, f.err
 	}
-	return json.Marshal(map[string]any{
-		"id":      "report",
-		"test_id": "test",
-		"score":   42,
-		"grade":   "B",
-		"source":  source,
-	})
+	return &model.Report{
+		Id:                 "report",
+		TestId:             "test",
+		Score:              utils.PtrTo(42),
+		Grade:              utils.PtrTo(model.ReportGradeB),
+		Source:             &source,
+		AttachmentAnalysis: f.attachment,
+	}, nil
+}
+
+func (f *fakeAnalyzer) ReanalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, source model.ReportSource, previousJSON []byte) ([]byte, error) {
+	f.lastPrevious = previousJSON
+	report, err := f.AnalyzeEmailBytes(rawEmail, testID, source)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(report)
+}
+
+func (f *fakeAnalyzer) AnalyzeAttached(rawEmail []byte, parentID uuid.UUID, sha256 string) (*model.AttachedEmail, error) {
+	f.attachedCalls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.duringAttached != nil {
+		f.duringAttached(parentID)
+	}
+	return &model.AttachedEmail{TestID: uuid.New(), RawEmail: []byte(sampleEML), Report: &model.Report{Score: utils.PtrTo(42)}}, nil
 }
 
 func (f *fakeAnalyzer) AnalyzeDomain(_ context.Context, domain string) (*model.DNSResults, *model.MailPolicies, int, string) {
@@ -292,6 +352,31 @@ func TestUploadEml(t *testing.T) {
 		}
 	})
 
+	t.Run("does not wait for the attached messages", func(t *testing.T) {
+		handler, store, analyzer := newTestHandler(t, nil)
+		handler.WithAttached(attached.NewQueue(store, analyzer, 1, nil)) // never started
+		analyzer.attachment = &model.AttachmentAnalysis{Attachments: &[]model.AttachmentCheck{
+			{Sha256: "aa", AttachedReportMissing: utils.PtrTo(model.AttachedReportMissingNotRequested)},
+		}}
+
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = uploadRequest(t, "file", "message.eml", sampleEML)
+
+		handler.UploadEml(c)
+
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("Status = %d, expected %d: %s", rec.Code, http.StatusCreated, rec.Body.String())
+		}
+		var report model.Report
+		if err := json.Unmarshal(store.reports[store.lastCreate], &report); err != nil {
+			t.Fatal(err)
+		}
+		if pending := report.PendingAttached(); len(store.reports) != 1 || len(pending) != 1 {
+			t.Errorf("%d reports stored, pending %v, expected the upload's alone, with one pending", len(store.reports), pending)
+		}
+	})
+
 	t.Run("rejects a missing file", func(t *testing.T) {
 		handler, _, _ := newTestHandler(t, nil)
 
@@ -417,6 +502,136 @@ func TestReanalyzeReportKeepsSource(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReanalyzeReportHandsThePreviousReport(t *testing.T) {
+	handler, store, analyzer := newTestHandler(t, nil)
+	testID := uuid.New()
+	previous := `{"source":"uploaded","parent_id":"parent"}`
+	store.reports[testID] = []byte(previous)
+	store.rawEmails[testID] = []byte(sampleEML)
+
+	base32ID := utils.UUIDToBase32(testID)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/report/%s/reanalyze", base32ID), nil)
+
+	handler.ReanalyzeReport(c, base32ID)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Status = %d, expected 200: %s", rec.Code, rec.Body.String())
+	}
+	if string(analyzer.lastPrevious) != previous {
+		t.Errorf("Reanalyzed with previous report %q, expected %q", analyzer.lastPrevious, previous)
+	}
+}
+
+func TestAnalyzeAttachedMessage(t *testing.T) {
+	const sum = "aa"
+	post := func(handler *APIHandler, id string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/report/%s/attached/%s", id, sum), nil)
+		handler.AnalyzeAttachedMessage(c, id, sum)
+		return rec
+	}
+	store := func(s *fakeStorage) uuid.UUID {
+		id := uuid.New()
+		s.reports[id] = []byte(`{"attachment_analysis":{"has_attachments":true,"attachments":[` +
+			`{"sha256":"aa","size":1,"attached_report_missing":"limit"},{"sha256":"bb","size":1}]}}`)
+		s.rawEmails[id] = []byte(sampleEML)
+		return id
+	}
+
+	t.Run("stores the report and links it once", func(t *testing.T) {
+		handler, s, analyzer := newTestHandler(t, nil)
+		parentID := store(s)
+
+		for range 2 {
+			rec := post(handler, utils.UUIDToBase32(parentID))
+			var link model.AttachedReport
+			if err := json.Unmarshal(rec.Body.Bytes(), &link); rec.Code != http.StatusOK || err != nil {
+				t.Fatalf("Status = %d, expected 200: %s", rec.Code, rec.Body.String())
+			}
+			if link.Id != utils.UUIDToBase32(s.lastCreate) {
+				t.Errorf("Answered report %s, expected the stored one", link.Id)
+			}
+		}
+		if analyzer.attachedCalls != 1 {
+			t.Errorf("Analyzed %d times, expected once", analyzer.attachedCalls)
+		}
+		if p := s.parents[s.lastCreate]; p == nil || *p != parentID {
+			t.Errorf("Stored under parent %v, expected %s", p, parentID)
+		}
+
+		var parent model.Report
+		if err := json.Unmarshal(s.reports[parentID], &parent); err != nil {
+			t.Fatal(err)
+		}
+		checks := *parent.AttachmentAnalysis.Attachments
+		if checks[0].AttachedReport == nil || checks[0].AttachedReportMissing != nil {
+			t.Errorf("Parent not linked: %+v", checks[0])
+		}
+		if checks[1].AttachedReport != nil {
+			t.Error("Another attachment got the link")
+		}
+	})
+
+	t.Run("a link added meanwhile wins", func(t *testing.T) {
+		handler, s, analyzer := newTestHandler(t, nil)
+		parentID := store(s)
+		analyzer.duringAttached = func(id uuid.UUID) {
+			s.reports[id] = []byte(`{"attachment_analysis":{"attachments":[{"sha256":"aa","size":1,"attached_report":{"id":"first"}}]}}`)
+		}
+
+		rec := post(handler, utils.UUIDToBase32(parentID))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"first"`) {
+			t.Errorf("Got %d %s, expected the first link", rec.Code, rec.Body.String())
+		}
+		if len(s.reports) != 1 {
+			t.Errorf("%d reports stored, expected only the parent", len(s.reports))
+		}
+	})
+
+	t.Run("a report that cannot link it stores nothing", func(t *testing.T) {
+		handler, s, analyzer := newTestHandler(t, nil)
+		parentID := uuid.New()
+		s.reports[parentID] = []byte(`{"source":"received"}`)
+		s.rawEmails[parentID] = []byte(sampleEML)
+
+		if rec := post(handler, utils.UUIDToBase32(parentID)); rec.Code != http.StatusNotFound {
+			t.Errorf("Status = %d, expected 404: %s", rec.Code, rec.Body.String())
+		}
+		if analyzer.attachedCalls != 0 || len(s.reports) != 1 {
+			t.Errorf("Analyzed %d times, %d reports stored, expected only the parent", analyzer.attachedCalls, len(s.reports))
+		}
+	})
+
+	t.Run("an unreadable report is to be reanalyzed", func(t *testing.T) {
+		handler, s, analyzer := newTestHandler(t, nil)
+		parentID := store(s)
+		s.reports[parentID] = []byte(`{"score":"outdated"}`)
+
+		rec := post(handler, utils.UUIDToBase32(parentID))
+		if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "reanalyze it first") {
+			t.Errorf("Got %d %s, expected a 500 asking for a reanalysis", rec.Code, rec.Body.String())
+		}
+		if analyzer.attachedCalls != 0 {
+			t.Errorf("Analyzed %d times, expected none", analyzer.attachedCalls)
+		}
+	})
+
+	t.Run("errors", func(t *testing.T) {
+		handler, s, analyzer := newTestHandler(t, nil)
+		parentID := store(s)
+		if rec := post(handler, utils.UUIDToBase32(uuid.New())); rec.Code != http.StatusNotFound {
+			t.Errorf("Unknown report: status = %d, expected 404", rec.Code)
+		}
+		analyzer.err = model.ErrNoSuchAttachedMessage
+		if rec := post(handler, utils.UUIDToBase32(parentID)); rec.Code != http.StatusNotFound {
+			t.Errorf("Unknown attached message: status = %d, expected 404", rec.Code)
+		}
+	})
 }
 
 // bimiRequest builds a JSON request for the /bimi endpoint.

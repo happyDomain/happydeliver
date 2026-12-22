@@ -156,6 +156,9 @@ type AnalysisOptions struct {
 	// Source is where the message comes from. The zero value is treated as
 	// model.ReportSourceReceived.
 	Source model.ReportSource
+	// ParentID is the test ID of the report whose message attached this one,
+	// nil for a message sent or uploaded on its own.
+	ParentID *uuid.UUID
 }
 
 // sourceOrDefault returns the source to record, defaulting to a received message.

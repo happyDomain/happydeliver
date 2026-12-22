@@ -37,6 +37,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"git.happydns.org/happyDeliver/internal/attached"
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/quota"
@@ -54,6 +55,7 @@ type EmailReceiver struct {
 	// analyses is shared with the API; nil allows every message.
 	analyses      *quota.Limiter
 	trustedRelays []netip.Prefix
+	attached      *attached.Queue
 }
 
 // maxRelayHops bounds the Received headers read to find the sending IP of a
@@ -97,20 +99,27 @@ func (r *EmailReceiver) LimitProbes(gate *urlprobe.Gate) {
 	r.analyzer.LimitProbes(gate)
 }
 
-// allowAnalysis spends one analysis of the allowance of the IP the message
-// came from. A message without one was injected locally, and is not counted.
-func (r *EmailReceiver) allowAnalysis(rawEmail []byte) error {
-	if r.analyses == nil {
-		return nil
-	}
+// AnalyzeAttached sets the queue analyzing the messages attached to the
+// received ones. Left unset, they are only analyzed on request.
+func (r *EmailReceiver) AnalyzeAttached(queue *attached.Queue) {
+	r.attached = queue
+}
 
+// clientIP returns the IP the message came from, or "" when it was injected
+// locally or cannot be read.
+func (r *EmailReceiver) clientIP(rawEmail []byte) string {
 	msg, err := mail.ReadMessage(bytes.NewReader(rawEmail))
 	if err != nil {
-		return nil
+		return ""
 	}
 
-	ip := r.sendingIP(msg.Header)
-	if ip == "" {
+	return r.sendingIP(msg.Header)
+}
+
+// allowAnalysis spends one analysis of the allowance of ip. A message without
+// one was injected locally, and is not counted.
+func (r *EmailReceiver) allowAnalysis(ip string) error {
+	if r.analyses == nil || ip == "" {
 		return nil
 	}
 
@@ -194,13 +203,13 @@ func (r *EmailReceiver) ProcessEmailBytes(rawEmail []byte, recipientEmail string
 
 	// Only a message that would be analysed is counted: one for a test that
 	// has its report already costs nothing.
-	if err := r.allowAnalysis(rawEmail); err != nil {
+	ip := r.clientIP(rawEmail)
+	if err := r.allowAnalysis(ip); err != nil {
 		return err
 	}
 
 	log.Printf("Analyzing email for test %s", testID)
 
-	// Analyze the email using the shared analyzer
 	result, err := r.analyzer.AnalyzeEmailBytes(rawEmail, testID, analyzer.AnalysisOptions{
 		Source: model.ReportSourceReceived,
 	})
@@ -225,6 +234,8 @@ func (r *EmailReceiver) ProcessEmailBytes(rawEmail []byte, recipientEmail string
 		}
 	}
 
+	r.attached.Plan(result.Report)
+
 	// Marshal report to JSON
 	reportJSON, err := json.Marshal(result.Report)
 	if err != nil {
@@ -232,9 +243,10 @@ func (r *EmailReceiver) ProcessEmailBytes(rawEmail []byte, recipientEmail string
 	}
 
 	// Store the report
-	if _, err := r.storage.CreateReport(testID, rawEmail, reportJSON); err != nil {
+	if _, err := r.storage.CreateReport(testID, rawEmail, reportJSON, nil); err != nil {
 		return fmt.Errorf("failed to store report: %w", err)
 	}
+	r.attached.Submit(testID, ip, result.Report)
 
 	log.Printf("Report stored successfully for test %s", testID)
 	return nil

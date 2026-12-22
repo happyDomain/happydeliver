@@ -29,6 +29,7 @@ import (
 
 	"github.com/emersion/go-smtp"
 
+	"git.happydns.org/happyDeliver/internal/attached"
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/quota"
 	"git.happydns.org/happyDeliver/internal/receiver"
@@ -136,11 +137,13 @@ func (s *Session) Logout() error {
 }
 
 // StartServer serves LMTP on addr. analyses and probes, shared with the API,
-// may be nil to lift their bounds.
-func StartServer(addr string, store storage.Storage, cfg *config.Config, analyses *quota.Limiter, probes *urlprobe.Gate) error {
+// may be nil to lift their bounds; so may queue, to only analyze the attached
+// messages on request.
+func StartServer(addr string, store storage.Storage, cfg *config.Config, analyses *quota.Limiter, probes *urlprobe.Gate, queue *attached.Queue) error {
 	backend := NewBackend(store, cfg)
 	backend.receiver.LimitAnalyses(analyses)
 	backend.receiver.LimitProbes(probes)
+	backend.receiver.AnalyzeAttached(queue)
 
 	server := smtp.NewServer(backend)
 	server.Addr = addr
