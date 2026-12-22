@@ -393,7 +393,7 @@ curl http://localhost:8080/api/report/550e8400-e29b-41d4-a716-446655440000
 | `/api/test/{id}` | GET | Get test metadata and status |
 | `/api/report/{id}` | GET | Get detailed analysis report |
 | `/api/report/{id}/raw` | GET | Get raw annotated email |
-| `/api/status` | GET | Service health and status |
+| `/api/status` | GET | Service health and status (503 when unhealthy) |
 | `/api/domain` | POST | Test the DNS configuration, receiving policies and reputation of a domain |
 | `/api/domain/mail-servers` | POST | Probe the MX of a domain on port 25 (no mail sent) |
 

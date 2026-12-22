@@ -60,6 +60,7 @@ type fakeStorage struct {
 	rawEmails  map[uuid.UUID][]byte
 	createErr  error
 	updateErr  error
+	existsErr  error
 	lastCreate uuid.UUID
 }
 
@@ -97,6 +98,9 @@ func (f *fakeStorage) GetReportJSON(testID uuid.UUID) ([]byte, error) {
 }
 
 func (f *fakeStorage) ReportExists(testID uuid.UUID) (bool, error) {
+	if f.existsErr != nil {
+		return false, f.existsErr
+	}
 	_, ok := f.reports[testID]
 	return ok, nil
 }

@@ -23,9 +23,11 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -99,4 +101,36 @@ func TestGetStatus_Components(t *testing.T) {
 	h.components.checkedAt = time.Now().Add(-componentProbeTTL)
 	want.Mta = utils.PtrTo(model.ComponentStatusDown)
 	check("past the TTL")
+}
+
+func TestGetStatus_Overall(t *testing.T) {
+	up := listen(t, "tcp", "127.0.0.1:0").Addr().String()
+	down := filepath.Join(t.TempDir(), "missing.sock")
+
+	for _, tt := range []struct {
+		name  string
+		addrs componentAddrs
+		dbErr error
+		want  model.StatusStatus
+		code  int
+	}{
+		{"all up", componentAddrs{mta: up}, nil, model.StatusStatusHealthy, http.StatusOK},
+		{"nothing bundled", componentAddrs{}, nil, model.StatusStatusHealthy, http.StatusOK},
+		{"database down", componentAddrs{mta: up}, errors.New("unreachable"), model.StatusStatusUnhealthy, http.StatusServiceUnavailable},
+		{"both down", componentAddrs{mta: down}, errors.New("unreachable"), model.StatusStatusUnhealthy, http.StatusServiceUnavailable},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h, store, _ := newTestHandler(t, nil)
+			h.components = componentProbe{addrs: tt.addrs}
+			store.existsErr = tt.dbErr
+
+			code, status := getStatus(t, h)
+			if code != tt.code {
+				t.Errorf("HTTP status = %d, want %d", code, tt.code)
+			}
+			if status.Status != tt.want {
+				t.Errorf("status = %q, want %q", status.Status, tt.want)
+			}
+		})
+	}
 }

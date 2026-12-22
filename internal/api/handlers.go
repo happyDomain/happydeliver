@@ -452,11 +452,13 @@ func (h *APIHandler) GetStatus(c *gin.Context) {
 
 	// Determine overall status
 	overallStatus := model.StatusStatusHealthy
+	httpStatus := http.StatusOK
 	if *components.Database == model.ComponentStatusDown {
 		overallStatus = model.StatusStatusUnhealthy
+		httpStatus = http.StatusServiceUnavailable
 	}
 
-	c.JSON(http.StatusOK, model.Status{
+	c.JSON(httpStatus, model.Status{
 		Status:     overallStatus,
 		Version:    version.Version,
 		Components: &components,

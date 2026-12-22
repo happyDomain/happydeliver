@@ -427,7 +427,13 @@ paths:
       operationId: getStatus
       responses:
         '200':
-          description: Service status
+          description: Service healthy or degraded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Status'
+        '503':
+          description: Service unhealthy
           content:
             application/json:
               schema:
