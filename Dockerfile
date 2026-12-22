@@ -29,8 +29,9 @@ COPY --from=nodebuild /build/web/build/ ./web/build/
 
 # Build the application
 ARG VERSION
+# bundledmta: /api/status also reports on the Postfix of this image
 RUN go generate ./... && \
-    CGO_ENABLED=1 GOOS=linux go build -a -installsuffix cgo -ldflags="-w -s ${VERSION:+-X git.happydns.org/happyDeliver/internal/version.Version=${VERSION}}" -o happyDeliver ./cmd/happyDeliver
+    CGO_ENABLED=1 GOOS=linux go build -tags bundledmta -a -installsuffix cgo -ldflags="-w -s ${VERSION:+-X git.happydns.org/happyDeliver/internal/version.Version=${VERSION}}" -o happyDeliver ./cmd/happyDeliver
 
 # Stage 3: Prepare perl and spamass-milt
 FROM alpine:3.25 AS pl

@@ -2581,6 +2581,7 @@ components:
 
     StatusComponents:
       type: object
+      description: State of each component. Only the Docker image reports on others than the database, as it bundles them.
       properties:
         database:
           $ref: '#/components/schemas/ComponentStatus'
@@ -2590,6 +2591,7 @@ components:
     ComponentStatus:
       type: string
       enum: [up, down]
+      description: Whether the component accepts connections
       example: "up"
 
     Error:

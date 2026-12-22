@@ -72,6 +72,9 @@ type APIHandler struct {
 	mailServers MailServersChecker
 	startTime   time.Time
 
+	// components probes what this build ships along with, if anything
+	components componentProbe
+
 	// admission decides whether an upload or a reanalysis may start
 	admission analysisAdmission
 }
@@ -87,12 +90,13 @@ func (h *APIHandler) WithMailServers(checker MailServersChecker) *APIHandler {
 // analyses of each client IP, shared with the LMTP receiver; nil lifts it.
 func NewAPIHandler(store storage.Storage, cfg *config.Config, analyzer EmailAnalyzer, blacklist *reputation.Checker, analysesPerIP *quota.Limiter) *APIHandler {
 	return &APIHandler{
-		storage:   store,
-		config:    cfg,
-		analyzer:  analyzer,
-		blacklist: blacklist,
-		startTime: time.Now(),
-		admission: newAnalysisAdmission(cfg.MaxConcurrentAnalyses, analysesPerIP),
+		storage:    store,
+		config:     cfg,
+		analyzer:   analyzer,
+		blacklist:  blacklist,
+		startTime:  time.Now(),
+		components: componentProbe{addrs: bundledComponents},
+		admission:  newAnalysisAdmission(cfg.MaxConcurrentAnalyses, analysesPerIP),
 	}
 }
 
@@ -438,7 +442,7 @@ func (h *APIHandler) GetStatus(c *gin.Context) {
 	// Calculate uptime
 	uptime := int(time.Since(h.startTime).Seconds())
 
-	components := model.StatusComponents{Mta: utils.PtrTo(model.ComponentStatusUp)}
+	components := h.components.Check()
 
 	// Check database connectivity by trying to check if a report exists
 	components.Database = utils.PtrTo(model.ComponentStatusUp)
