@@ -93,6 +93,13 @@
         return `${Math.round(bytes / (1024 * 1024))} MB`;
     }
 
+    function getRetentionText(): string {
+        // The prerendered page is the same for every instance: it cannot tell.
+        if ($appConfig.report_retention === undefined) return "";
+
+        return ` Reports retained for ${getRetentionTimeText()}.`;
+    }
+
     function getRetentionTimeText(): string {
         if (!$appConfig.report_retention) return "ever";
 
@@ -204,7 +211,7 @@
         {
             icon: "bi-lock",
             title: "Privacy First",
-            description: `Self-hosted solution, your data never leaves your infrastructure. Reports retained for ${getRetentionTimeText()}.`,
+            description: `Self-hosted solution, your data never leaves your infrastructure.${getRetentionText()}`,
             variant: "success" as const,
         },
         ...($appConfig.mx_probes_enabled

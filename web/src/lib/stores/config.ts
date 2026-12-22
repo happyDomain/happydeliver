@@ -22,6 +22,7 @@
 import { writable } from "svelte/store";
 
 interface AppConfig {
+    /** In nanoseconds, 0 to keep reports for ever. Unknown when prerendering. */
     report_retention?: number;
     survey_url?: string;
     custom_logo_url?: string;
@@ -33,7 +34,6 @@ interface AppConfig {
 }
 
 const defaultConfig: AppConfig = {
-    report_retention: 0,
     survey_url: "",
     rbls: [],
 };

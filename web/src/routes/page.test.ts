@@ -24,4 +24,20 @@ describe("home page", () => {
         expect(body).toContain('type="file"');
         expect(body).toContain("50 MB max");
     });
+
+    it("does not make up the retention when it is unknown, as when prerendering", () => {
+        appConfig.set({});
+
+        const { body } = render(Page);
+        expect(body).toContain("your data never leaves your infrastructure.");
+        expect(body).not.toContain("Reports retained");
+    });
+
+    it("tells how long the reports are kept", () => {
+        appConfig.set({ report_retention: 0 });
+        expect(render(Page).body).toContain("Reports retained for ever.");
+
+        appConfig.set({ report_retention: 7 * 86400 * 1e9 });
+        expect(render(Page).body).toContain("Reports retained for 1 week.");
+    });
 });

@@ -129,6 +129,21 @@ func TestAppConfigEmlUpload(t *testing.T) {
 	}
 }
 
+// TestAppConfigReportRetention checks that the UI is told when the reports are
+// kept for ever: without it, it takes the retention as unknown.
+func TestAppConfigReportRetention(t *testing.T) {
+	savedHead := CustomHeadHTML
+	t.Cleanup(func() { CustomHeadHTML = savedHead })
+	CustomHeadHTML = ""
+
+	cfg := config.DefaultConfig()
+	cfg.ReportRetention = 0
+
+	if body := getWith(t, cfg, "/").Body.String(); !strings.Contains(body, `"report_retention": 0`) {
+		t.Error("no report_retention in the page")
+	}
+}
+
 func TestPageFile(t *testing.T) {
 	for urlPath, want := range map[string]string{
 		"/":                    "index.html",

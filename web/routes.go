@@ -284,9 +284,9 @@ func applyAssetCacheControl(c *gin.Context) {
 func DeclareRoutes(cfg *config.Config, store reportStore, router *gin.Engine) {
 	appConfig := map[string]interface{}{}
 
-	if cfg.ReportRetention > 0 {
-		appConfig["report_retention"] = cfg.ReportRetention
-	}
+	// Always given, 0 meaning that reports are kept for ever: without it,
+	// the UI takes the retention as unknown, as when it is prerendered.
+	appConfig["report_retention"] = max(cfg.ReportRetention, 0)
 
 	if cfg.SurveyURL.Host != "" {
 		appConfig["survey_url"] = cfg.SurveyURL.String()
