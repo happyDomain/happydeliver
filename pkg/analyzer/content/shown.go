@@ -177,39 +177,3 @@ func appendIssue(issues *[]model.Issue, issue model.Issue) *[]model.Issue {
 	*issues = append(*issues, issue)
 	return issues
 }
-
-// Issues is every issue of a content analysis, those of the checks first in
-// the order of ContentIssues, then those of the links and of the images.
-func Issues(analysis *model.ContentAnalysis) []model.Issue {
-	if analysis == nil {
-		return nil
-	}
-
-	var all []model.Issue
-	if checks := analysis.Issues; checks != nil {
-		for _, list := range []*[]model.Issue{
-			checks.Structure, checks.TextAlternative, checks.Links, checks.Images,
-			checks.Unsubscribe, checks.Rendering, checks.Markup,
-		} {
-			if list != nil {
-				all = append(all, *list...)
-			}
-		}
-	}
-	if analysis.Links != nil {
-		for _, link := range *analysis.Links {
-			if link.Issues != nil {
-				all = append(all, *link.Issues...)
-			}
-		}
-	}
-	if analysis.Images != nil {
-		for _, image := range *analysis.Images {
-			if image.Issues != nil {
-				all = append(all, *image.Issues...)
-			}
-		}
-	}
-
-	return all
-}

@@ -27,9 +27,15 @@ import (
 	"testing"
 
 	"git.happydns.org/happyDeliver/internal/model"
+	"git.happydns.org/happyDeliver/internal/sections"
 	"git.happydns.org/happyDeliver/internal/utils"
 	"git.happydns.org/happyDeliver/pkg/reading"
 )
+
+// listedIssues is every issue of a content analysis, wherever it is shown.
+func listedIssues(analysis *model.ContentAnalysis) []model.Issue {
+	return sections.Issues(&model.Report{ContentAnalysis: analysis}, sections.Content)
+}
 
 // Every defect is shown somewhere on purpose, not on the structure check for
 // want of a place.
@@ -99,8 +105,8 @@ func TestPlaceIssues(t *testing.T) {
 		}
 	}
 
-	if all := Issues(&model.ContentAnalysis{Issues: placed, Links: &links, Images: &images}); len(all) != 5 {
-		t.Errorf("Issues lists %d issues, want the 5 placed", len(all))
+	if all := listedIssues(&model.ContentAnalysis{Issues: placed, Links: &links, Images: &images}); len(all) != 5 {
+		t.Errorf("the analysis lists %d issues, want the 5 placed", len(all))
 	}
 }
 

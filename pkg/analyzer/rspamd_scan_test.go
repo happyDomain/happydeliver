@@ -29,7 +29,7 @@ import (
 	"time"
 
 	"git.happydns.org/happyDeliver/internal/model"
-	"git.happydns.org/happyDeliver/pkg/analyzer/content"
+	"git.happydns.org/happyDeliver/internal/sections"
 	"git.happydns.org/happyDeliver/pkg/mailmsg"
 )
 
@@ -90,12 +90,13 @@ func TestRspamdScanReachesTheContentFindings(t *testing.T) {
 	}
 
 	analysis := generator.contentAnalyzer.Analysis(results.Content, results.ContentReading)
-	if analysis == nil || len(content.Issues(analysis)) == 0 {
+	issues := sections.Issues(&model.Report{ContentAnalysis: analysis}, sections.Content)
+	if len(issues) == 0 {
 		t.Fatal("no content issue came out of the scan")
 	}
 
 	var found bool
-	for _, issue := range content.Issues(analysis) {
+	for _, issue := range issues {
 		if issue.Symbol != nil && *issue.Symbol == "ZERO_FONT" {
 			found = true
 			if issue.Advice == nil || *issue.Advice == "" {

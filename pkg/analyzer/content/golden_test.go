@@ -105,7 +105,7 @@ func TestContentGolden(t *testing.T) {
 			// fixing them all brings it back to a hundred. A score held at
 			// zero lost more than it shows.
 			charged := 0
-			for _, issue := range Issues(analysis) {
+			for _, issue := range listedIssues(analysis) {
 				if issue.Penalty != nil {
 					charged += *issue.Penalty
 				}

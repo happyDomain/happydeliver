@@ -324,12 +324,12 @@ func TestRspamdFindingsReachTheReport(t *testing.T) {
 	results.Rspamd = rspamd
 
 	analysis := analyzer.analysisOf(results)
-	if analysis == nil || len(Issues(analysis)) == 0 {
+	if analysis == nil || len(listedIssues(analysis)) == 0 {
 		t.Fatal("the report holds no content issue")
 	}
 
 	var found *model.Issue
-	for _, issue := range Issues(analysis) {
+	for _, issue := range listedIssues(analysis) {
 		if issue.Symbol != nil && *issue.Symbol == "ZERO_FONT" {
 			found = &issue
 		}

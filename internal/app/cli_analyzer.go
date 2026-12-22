@@ -33,8 +33,8 @@ import (
 
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/model"
+	"git.happydns.org/happyDeliver/internal/sections"
 	"git.happydns.org/happyDeliver/pkg/analyzer"
-	contentanalyzer "git.happydns.org/happyDeliver/pkg/analyzer/content"
 	"git.happydns.org/happyDeliver/pkg/reading"
 )
 
@@ -730,7 +730,7 @@ func outputHumanReadable(result *analyzer.AnalysisResult, emailAnalyzer *analyze
 		}
 
 		// Content issues, those of the links and images included
-		if issues := contentanalyzer.Issues(content); len(issues) > 0 {
+		if issues := sections.Issues(report, sections.Content); len(issues) > 0 {
 			fmt.Fprintln(writer, "\n  Content Issues:")
 			for _, issue := range issues {
 				// The category is printed beside the type: it says which reading
