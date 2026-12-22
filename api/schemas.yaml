@@ -466,8 +466,6 @@ components:
             - dmarc_policy_none
             - dmarc_policy_quarantine
             - dmarc_test_mode
-            - dmarc_pct
-            - dmarc_pct_deprecated
             - dmarc_pct_ignored
             - dmarc_records_discarded
             - dmarc_unknown_tag
@@ -2194,10 +2192,6 @@ components:
           enum: [y, n, u]
           description: "DMARCbis psd= tag: y=this is a Public Suffix Domain, n=this is an Organizational Domain boundary, u=unknown (default, use DNS Tree Walk to determine)"
           example: "u"
-        deprecated_pct:
-          type: boolean
-          description: "Whether the deprecated pct= tag was found in the record (pct is removed in DMARCbis; migrate to t=y for testing mode)"
-          example: false
         deprecated_rf:
           type: boolean
           description: "Whether the deprecated rf= tag was found in the record (rf is removed in DMARCbis; failure report formats are now defined separately)"
@@ -2243,15 +2237,6 @@ components:
             type: string
           description: Destinations of the failure reports (ruf tag), as published.
           example: ["mailto:dmarc-failures@example.com"]
-        report_authorizations:
-          type: array
-          items:
-            $ref: '#/components/schemas/DMARCReportDestination'
-          description: >-
-            One entry per rua or ruf destination: whether its URI is valid, and
-            for one outside the organizational domain, whether the destination
-            agreed to receive the reports (RFC 7489 section 7.1). Superseded by
-            report_uris: only reports made before it carry this list.
         valid:
           type: boolean
           description: Whether the DMARC record is valid
@@ -2260,50 +2245,6 @@ components:
           type: string
           description: Error message if validation failed
           example: "No DMARC record found"
-
-    DMARCReportDestination:
-      type: object
-      required:
-        - uri
-        - tag
-        - valid
-      properties:
-        uri:
-          type: string
-          description: The destination as published.
-          example: "mailto:reports@dmarc.example.net"
-        tag:
-          type: string
-          enum: [rua, ruf]
-          description: Which tag the destination was published under.
-          example: "rua"
-        valid:
-          type: boolean
-          description: >-
-            Whether the URI can receive reports: a well-formed URI, holding an
-            address when it is a mailto: one.
-          example: true
-        error:
-          type: string
-          description: Why the URI is not valid.
-        domain:
-          type: string
-          description: >-
-            Domain a mailto: destination sends the reports to. Absent for the
-            other schemes, whose consent cannot be checked.
-          example: "dmarc.example.net"
-        external:
-          type: boolean
-          description: Whether the destination is outside the organizational domain of the policy.
-          example: true
-        authorized:
-          type: boolean
-          description: >-
-            For an external destination, whether it publishes
-            <policy domain>._report._dmarc.<destination> with v=DMARC1. Absent
-            for a destination within the organizational domain, which needs no
-            authorization, and when the lookup failed, so that nothing is known.
-          example: true
 
     DMARCUnknownTag:
       type: object

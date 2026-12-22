@@ -255,7 +255,7 @@ func TestDMARCScoreIssues(t *testing.T) {
 		{"pct=0", &model.DMARCRecord{Valid: true, Policy: policy("reject"), Percentage: utils.PtrTo(0)}, 105, []model.IssueType{model.IssueTypeDmarcPctIgnored}},
 		// sp=quarantine matches the policy in effect once t=y applies
 		{"sp judged against the policy in effect", &model.DMARCRecord{Valid: true, Policy: policy("reject"), TestMode: utils.PtrTo(true), SubdomainPolicy: utils.PtrTo(model.DMARCRecordSubdomainPolicy("quarantine"))}, 80, []model.IssueType{model.IssueTypeDmarcTestMode}},
-		{"deprecated tags", &model.DMARCRecord{Valid: true, Policy: policy("reject"), DeprecatedRf: utils.PtrTo(true), DeprecatedPct: utils.PtrTo(true), Percentage: utils.PtrTo(100)}, 105, []model.IssueType{model.IssueTypeDmarcPctIgnored, model.IssueTypeDmarcDeprecatedTags}},
+		{"deprecated tags", &model.DMARCRecord{Valid: true, Policy: policy("reject"), DeprecatedRf: utils.PtrTo(true), Percentage: utils.PtrTo(100)}, 105, []model.IssueType{model.IssueTypeDmarcPctIgnored, model.IssueTypeDmarcDeprecatedTags}},
 	}
 
 	for _, tt := range tests {

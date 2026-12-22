@@ -231,8 +231,6 @@ const issueDocs: Partial<Record<string, DocLink[]>> = {
     dmarc_policy_none: [docs.dmarcPolicy, docs.yahooSenders],
     dmarc_policy_quarantine: [docs.dmarcPolicy],
     dmarc_test_mode: [docs.dmarcbis],
-    dmarc_pct: [docs.dmarcbis],
-    dmarc_pct_deprecated: [docs.dmarcbis],
     dmarc_pct_ignored: [docs.dmarcbis],
     dmarc_records_discarded: [docs.dmarcTreeWalk],
     dmarc_unknown_tag: [docs.dmarcPolicy],

@@ -296,7 +296,6 @@ func dmarcModel(domain, raw string, r *dmarc.Record, err error) *model.DMARCReco
 		case "pct":
 			if pct, err := strconv.Atoi(tag.Value); err == nil && pct >= 0 && pct <= 100 {
 				rec.Percentage = &pct
-				rec.DeprecatedPct = utils.PtrTo(true)
 			}
 		case "rf":
 			rec.DeprecatedRf = utils.PtrTo(true)
@@ -382,7 +381,7 @@ func hasDMARCDiagnostic(r *dmarc.Record, tag string) bool {
 
 // appliedDMARCPolicy returns the policy of a valid record applying to the From
 // domain, and its tag: p for the domain publishing the record, sp or np for a
-// subdomain. A report made before that was known only has p.
+// subdomain. One read without discovering which applies only has p.
 func appliedDMARCPolicy(rec *model.DMARCRecord) (policy, tag string) {
 	if rec.AppliedPolicy != nil {
 		return string(*rec.AppliedPolicy), string(utils.Deref(rec.AppliedTag))

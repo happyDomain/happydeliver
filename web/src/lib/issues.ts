@@ -89,8 +89,6 @@ const issueLabels: Record<Issue["type"], string> = {
     dmarc_policy_none: "DMARC policy only monitors (p=none)",
     dmarc_policy_quarantine: "DMARC policy could be stricter",
     dmarc_test_mode: "DMARC test mode is on (t=y)",
-    dmarc_pct: "DMARC policy applies to part of the mail",
-    dmarc_pct_deprecated: "DMARC record uses the deprecated pct= tag",
     dmarc_pct_ignored: "DMARC record uses pct=, which RFC 9989 removes",
     dmarc_records_discarded: "A DMARC record is discarded",
     dmarc_unknown_tag: "DMARC record holds a tag receivers ignore",

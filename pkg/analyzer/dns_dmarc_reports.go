@@ -70,8 +70,6 @@ func parseDMARCReportURI(uri string) (domain string, err error) {
 // each destination outside the Organizational Domain of the record that does
 // not accept its reports (RFC 9990 section 4, RFC 9991 section 5).
 func dmarcReportIssues(c *checkScore, dmarc *model.DMARCRecord, domain string) {
-	// Records built before rua= was read carry no list: only a record read
-	// here says whether the tag is missing.
 	if dmarc.Record != nil && len(utils.Deref(dmarc.Rua)) == 0 {
 		c.note(newIssue(model.IssueTypeDmarcNoRua, model.IssueSeverityLow, domain,
 			"The DMARC record asks for no aggregate report (no rua= tag): you cannot see who sends mail in your name, nor whether your legitimate mail passes, which is what moving to quarantine or reject safely takes.",
