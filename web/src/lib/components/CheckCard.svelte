@@ -1,11 +1,13 @@
 <script lang="ts" module>
+    import type { Severity } from "#lib/issues.js";
+
     /**
      * How a check came out, which sets its icon and whether it starts unfolded.
      * "improve" passed, but has a change to suggest; "neutral" is not graded at all.
      */
     export type CheckStatus = "pass" | "improve" | "warn" | "fail" | "info" | "neutral";
 
-    const icons: Record<CheckStatus, string> = {
+    export const statusIcons: Record<CheckStatus, string> = {
         pass: "bi-check-circle-fill text-success",
         improve: "bi-arrow-up-circle-fill text-warning",
         warn: "bi-exclamation-triangle-fill text-warning",
@@ -24,6 +26,15 @@
         neutral: "text-body-secondary",
     };
 
+    /** How a check comes out when this is the gravest of its issues. */
+    export const severityStatus: Record<Severity, CheckStatus> = {
+        critical: "fail",
+        high: "fail",
+        medium: "warn",
+        low: "improve",
+        info: "info",
+    };
+
     const labels: Record<CheckStatus, string> = {
         pass: "Passed",
         improve: "Can be improved",
@@ -40,7 +51,7 @@
 
     import type { Issue } from "#lib/api/types.gen.js";
     import { issueDocLinks, type DocLink } from "#lib/docs.js";
-    import { compareBySeverity, groupByChange, type Severity } from "#lib/issues.js";
+    import { compareBySeverity, groupByChange } from "#lib/issues.js";
     import { checkListKey } from "./CheckList.svelte";
     import DocLinks from "./DocLinks.svelte";
     import IssueNote from "./IssueNote.svelte";
@@ -103,14 +114,6 @@
     // In a CheckList, a row among others; on its own, a card.
     const row = getContext<boolean>(checkListKey) ?? false;
 
-    const severityStatus: Record<Severity, CheckStatus> = {
-        critical: "fail",
-        high: "fail",
-        medium: "warn",
-        low: "improve",
-        info: "info",
-    };
-
     const graded = $derived(issues !== undefined || rows?.issues !== undefined);
     const sorted = $derived([...(issues ?? []), ...(rows?.issues ?? [])].sort(compareBySeverity));
 
@@ -167,7 +170,7 @@
         ]}
     >
         <i
-            class="bi {icon ?? icons[shownStatus]} fs-5 flex-shrink-0"
+            class="bi {icon ?? statusIcons[shownStatus]} fs-5 flex-shrink-0"
             role="img"
             aria-label={labels[shownStatus]}
             title={labels[shownStatus]}
