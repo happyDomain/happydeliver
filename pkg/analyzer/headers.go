@@ -35,6 +35,7 @@ import (
 	"git.happydns.org/happyDeliver/internal/utils"
 	"git.happydns.org/happyDeliver/pkg/domainname"
 
+	"git.happydns.org/happyDeliver/pkg/maildate"
 	"git.happydns.org/happyDeliver/pkg/mailmsg"
 
 	gomail "github.com/emersion/go-message/mail"
@@ -233,28 +234,14 @@ func corroborateMessageIDHost(headers *model.HeaderAnalysis, rspamd *model.Rspam
 	}
 }
 
-// parseEmailDate attempts to parse an email date string using common email date formats
-// Returns the parsed time and an error if parsing fails
-func (h *HeaderAnalyzer) parseEmailDate(dateStr string) (time.Time, error) {
-	// Remove timezone name in parentheses if present
-	dateStr = regexp.MustCompile(`\s*\([^)]+\)\s*$`).ReplaceAllString(strings.TrimSpace(dateStr), "")
-
-	// Try parsing with common email date formats
-	formats := []string{
-		time.RFC1123Z, // "Mon, 02 Jan 2006 15:04:05 -0700"
-		time.RFC1123,  // "Mon, 02 Jan 2006 15:04:05 MST"
-		"Mon, 2 Jan 2006 15:04:05 -0700",
-		"Mon, 2 Jan 2006 15:04:05 MST",
-		"2 Jan 2006 15:04:05 -0700",
+// parseHopDate reads the date of a Received hop. Unlike the Date header, it is
+// not judged: an approximate time is better than none, so what the RFC refuses
+// is left to the more lenient net/mail.
+func parseHopDate(value string) (time.Time, error) {
+	if date, err := maildate.Parse(value); err == nil {
+		return date.Time, nil
 	}
-
-	for _, format := range formats {
-		if parsedTime, err := time.Parse(format, dateStr); err == nil {
-			return parsedTime, nil
-		}
-	}
-
-	return time.Time{}, fmt.Errorf("unable to parse date string: %s", dateStr)
+	return mail.ParseDate(value)
 }
 
 // noReplyWords spell the mailbox names that say they take no replies, once
@@ -472,9 +459,17 @@ func (h *HeaderAnalyzer) checkHeader(email *mailmsg.Message, headerName string, 
 				"Have only one Message-ID header written, by the program that composes the message.")
 		}
 	case "Date":
-		if _, err := h.parseEmailDate(value); err != nil {
+		if date, err := maildate.Parse(value); err != nil {
 			report(model.IssueTypeInvalidDate, model.IssueSeverityMedium,
 				fmt.Sprintf("The Date header cannot be read: %v", err),
+				`Write the date in the RFC 5322 format, for instance "Mon, 2 Jan 2006 15:04:05 +0000".`)
+		} else if _, offset := date.Zone(); offset < -12*3600 || offset > 14*3600 {
+			report(model.IssueTypeInvalidDate, model.IssueSeverityLow,
+				"The Date header has a time zone that exists nowhere: real ones go from -1200 to +1400. RFC 5322 allows it, but the message is read as sent many hours away from its real time.",
+				`Write the offset from UTC as hours and minutes, for instance "+0100" for one hour ahead.`)
+		} else if date.Obsolete {
+			report(model.IssueTypeInvalidDate, model.IssueSeverityLow,
+				"The Date header uses an obsolete syntax, that RFC 5322 requires receivers to read but forbids senders to write.",
 				`Write the date in the RFC 5322 format, for instance "Mon, 2 Jan 2006 15:04:05 +0000".`)
 		}
 	case "Subject":
@@ -1026,9 +1021,12 @@ func (h *HeaderAnalyzer) parseReceivedHeader(receivedValue string) *model.Receiv
 	if matches := timestampRegex.FindStringSubmatch(normalized); len(matches) > 1 {
 		timestampStr := strings.TrimSpace(matches[1])
 
-		// Use the dedicated date parsing function
-		if parsedTime, err := h.parseEmailDate(timestampStr); err == nil {
-			hop.Timestamp = &parsedTime
+		if parsedTime, err := parseHopDate(timestampStr); err == nil {
+			// RFC 5322 allows zones that RFC 3339 cannot write, "+9959" for
+			// one: keeping it would prevent the report from being encoded.
+			if _, err := parsedTime.MarshalText(); err == nil {
+				hop.Timestamp = &parsedTime
+			}
 		}
 	}
 

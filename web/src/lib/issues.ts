@@ -55,7 +55,7 @@ const issueLabels: Record<Issue["type"], string> = {
     reply_without_references: "Reply without a thread",
     reply_to_missing_noreply: "No-reply sender without a Reply-To",
     duplicate_header: "Header appears more than once",
-    invalid_date: "Unreadable Date header",
+    invalid_date: "Invalid Date header",
     invalid_mime_version: "Unexpected MIME-Version",
     invalid_address: "Malformed address header",
     domain_misaligned: "From domain is not aligned with SPF or DKIM",
