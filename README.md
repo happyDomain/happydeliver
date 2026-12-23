@@ -489,6 +489,22 @@ You can also call the individual checks directly when you already hold the
 inputs: `ParseRecord` (a record string), `CheckLogoXML` / `CheckLogoSVGTinyPS`
 (an SVG document), or `AnalyzeVMC` (a PEM certificate chain).
 
+### `pkg/maildate`: strict email dates
+
+Read the dates of an email as [RFC 5322](https://www.rfc-editor.org/rfc/rfc5322)
+defines them, obsolete syntax included, and refuse the ones it does not allow,
+such as a day of week that is not the one of the date.
+
+```go
+import "git.happydns.org/happyDeliver/pkg/maildate"
+
+date, err := maildate.Parse("Mon, 02 Jan 2006 15:04:05 +0000")
+// date.Time, and date.Obsolete for a syntax senders must no longer write
+```
+
+The error wraps `ErrSyntax`, `ErrOutOfRange` or `ErrDayOfWeek`, according to
+what is wrong.
+
 More checks (SPF, DKIM, DMARC, ...) will be made available as libraries here
 over time.
 
