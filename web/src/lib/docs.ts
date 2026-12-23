@@ -90,6 +90,12 @@ export const docs = {
     pgpMime: rfc(3156, "MIME Security with OpenPGP"),
     pgpMimeSigned: rfc(3156, "OpenPGP signed data", "5"),
     openpgp: rfc(9580, "OpenPGP"),
+    openpgpkey: rfc(7929, "OpenPGP keys in DNS (OPENPGPKEY)"),
+    wkd: {
+        label: "WKD",
+        title: "OpenPGP Web Key Directory",
+        url: "https://datatracker.ietf.org/doc/draft-koch-openpgp-webkey-service/",
+    },
     smime: rfc(8551, "S/MIME 4.0 Message Specification"),
     multipartSigned: rfc(1847, "Security Multiparts for MIME"),
 

@@ -198,7 +198,7 @@
             icon: "bi-pen",
             title: "PGP & S/MIME",
             description:
-                "Signed messages verified as your recipients would: intact content, signer identity and certificate chain.",
+                "Signed messages verified as your recipients would: intact content, certificate chain, and public key found through WKD or DNS.",
             variant: "success" as const,
             onclick: createTest,
             linkLabel: "Send a test email",

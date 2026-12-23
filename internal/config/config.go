@@ -154,6 +154,10 @@ type AnalysisConfig struct {
 	// SMIMERoots is the pool built from SMIMERootsFile by Validate, as
 	// VMCRoots is.
 	SMIMERoots *x509.CertPool `json:"-"`
+	// OpenPGPKeyServer is the URL of the keyserver asked for the key of a
+	// signed message. Empty, the default, asks none: it would learn the
+	// address of the sender.
+	OpenPGPKeyServer string
 
 	Blacklist BlacklistConfig
 	MXProbe   MXProbeConfig
@@ -331,6 +335,12 @@ func (c *Config) Validate() error {
 	c.Analysis.SMIMERoots, err = msgsign.LoadRoots(c.Analysis.SMIMERootsFile)
 	if err != nil {
 		return fmt.Errorf("invalid S/MIME root certificates: %w", err)
+	}
+
+	if s := c.Analysis.OpenPGPKeyServer; s != "" {
+		if u, err := url.Parse(s); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+			return fmt.Errorf("invalid -openpgp-keyserver %q: expected a URL such as https://keys.openpgp.org", s)
+		}
 	}
 
 	c.OutboundGuard, err = netguard.New("outbound", "-outbound-allowed-target", c.OutboundAllowedTargets)

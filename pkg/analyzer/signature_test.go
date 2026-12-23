@@ -24,6 +24,8 @@ package analyzer
 import (
 	"bytes"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -125,6 +127,41 @@ func TestSignaturePenalty(t *testing.T) {
 	} {
 		if got := signedReport(t, name).Summary.ContentScore; got != want {
 			t.Errorf("%s: content scores %d, want %d", name, got, want)
+		}
+	}
+}
+
+func TestKeyPublicationIssues(t *testing.T) {
+	absent := &msgsign.Lookup{Source: msgsign.SourceWKD, Status: msgsign.LookupAbsent}
+	failed := &msgsign.Lookup{Source: msgsign.SourceDNS, Status: msgsign.LookupFailed}
+	other := &msgsign.Lookup{Source: msgsign.SourceWKD, Status: msgsign.LookupOther}
+	unconfirmed := &msgsign.Lookup{Source: msgsign.SourceKeyServer, Status: msgsign.LookupAbsent,
+		Problems: []msgsign.Problem{{Code: msgsign.CodeUnconfirmed}}}
+
+	for name, tc := range map[string]struct {
+		address string
+		lookups []*msgsign.Lookup
+		want    []model.IssueType
+		advice  string
+	}{
+		"absent everywhere": {"alice@example.com", []*msgsign.Lookup{absent}, []model.IssueType{model.IssueTypeSignatureKeyUnpublished}, "https://example.com/hu"},
+		"free mailbox":      {"alice@gmail.com", []*msgsign.Lookup{absent}, []model.IssueType{model.IssueTypeSignatureKeyUnpublished}, "keys.openpgp.org"},
+		"no answer":         {"alice@example.com", []*msgsign.Lookup{absent, failed}, nil, ""},
+		"another key":       {"alice@example.com", []*msgsign.Lookup{other}, []model.IssueType{model.IssueTypeSignatureKeyOther}, "sign with"},
+		"unconfirmed":       {"alice@example.com", []*msgsign.Lookup{absent, unconfirmed}, []model.IssueType{model.IssueTypeSignatureKeyUnconfirmed}, "verification"},
+	} {
+		p := keyPublication(&msgsign.Publication{Address: tc.address, Lookups: tc.lookups, WKDLocation: "https://example.com/hu", DNSLocation: "x._openpgpkey.example.com"})
+		var got []model.IssueType
+		if p.Issues != nil {
+			for _, issue := range *p.Issues {
+				got = append(got, issue.Type)
+				if !strings.Contains(*issue.Advice, tc.advice) {
+					t.Errorf("%s: advice %q", name, *issue.Advice)
+				}
+			}
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
 		}
 	}
 }

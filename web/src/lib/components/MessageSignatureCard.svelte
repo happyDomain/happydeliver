@@ -4,7 +4,10 @@
     import {
         formatNames,
         keySourceNames,
+        lookupNames,
+        lookupStatusNames,
         messageSignatureStatus,
+        publicationVerdict,
         signatureVerdict,
         structureNames,
     } from "#lib/signature.js";
@@ -116,6 +119,27 @@
                     </dl>
                 </CheckCard>
             {/each}
+            {#if analysis.key_publication}
+                {@const publication = analysis.key_publication}
+                <CheckCard
+                    title="Publication of the key"
+                    {...publicationVerdict(publication)}
+                    issues={publication.issues}
+                    docs={[docs.wkd, docs.openpgpkey]}
+                >
+                    <dl class="check-facts mt-1">
+                        <FactRow label="Address" value={publication.address} />
+                        {#each publication.lookups as lookup (lookup.source)}
+                            <FactRow label={lookupNames[lookup.source]}>
+                                {lookupStatusNames[lookup.status]}
+                                <span class="d-block small font-monospace text-break"
+                                    >{lookup.location}</span
+                                >
+                            </FactRow>
+                        {/each}
+                    </dl>
+                </CheckCard>
+            {/if}
         </CheckList>
     </div>
 </ReportSection>

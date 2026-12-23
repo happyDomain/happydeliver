@@ -30,6 +30,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
+
 	"git.happydns.org/happyDeliver/pkg/mailmsg"
 )
 
@@ -38,6 +40,10 @@ type Verifier struct {
 	// Roots are the authorities recognised for S/MIME. Nil leaves the issuers
 	// unexamined.
 	Roots *x509.CertPool
+
+	// Directory finds the published OpenPGP keys. Nil keeps to those the
+	// message carries.
+	Directory *Directory
 
 	// Now tells the time, time.Now when nil.
 	Now func() time.Time
@@ -63,6 +69,9 @@ func (v *Verifier) Verify(ctx context.Context, email *mailmsg.Message) *Result {
 		}
 		if s.Format == PGP && keys == nil {
 			keys = messageKeys(email)
+			if v.Directory != nil {
+				v.publishedKeys(ctx, email, result, keys)
+			}
 		}
 		v.check(ctx, s, keys)
 		if s.Status == StatusInvalid && (email.BodyIncomplete || result.View.BodyIncomplete) {
@@ -75,6 +84,62 @@ func (v *Verifier) Verify(ctx context.Context, email *mailmsg.Message) *Result {
 	}
 
 	return result
+}
+
+// publishedKeys adds to keys, ahead of them, those published for the author of
+// the message: a key somebody looked up says more than one brought along.
+func (v *Verifier) publishedKeys(ctx context.Context, email *mailmsg.Message, result *Result, keys *keyring) {
+	// What the message is signed with, or failing that one of its files.
+	var signature *packet.Signature
+	message := false
+	for _, s := range result.Signatures {
+		if s.Format != PGP || message {
+			continue
+		}
+		sig := s.issuer()
+		if sig == nil {
+			continue
+		}
+		if s.Structure != StructureFile {
+			signature, message = sig, true
+		} else if signature == nil {
+			signature = sig
+		}
+	}
+	if signature == nil {
+		return
+	}
+
+	publication := v.Directory.publication(ctx, email, signature)
+	if publication == nil {
+		return
+	}
+	var published []foundKey
+	for _, l := range publication.Lookups {
+		published = append(published, l.ring.keys...)
+	}
+	keys.keys = append(published, keys.keys...)
+
+	// The author did not have to make the signature of a file they forward.
+	if message {
+		result.Publication = publication
+	}
+}
+
+// issuer reads the signature for the key it names, nil when it cannot.
+func (s *Signature) issuer() (sig *packet.Signature) {
+	defer func() {
+		if recover() != nil {
+			sig = nil
+		}
+	}()
+	_, data, err := s.pgpParts()
+	if err != nil {
+		return nil
+	}
+	sig, _ = readSignature(data, &keyring{})
+
+	return sig
 }
 
 // check verifies one signature. The libraries parse what anybody may send

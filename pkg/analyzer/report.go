@@ -120,6 +120,10 @@ type GeneratorOptions struct {
 	// leaves the issuers of the certificates unexamined.
 	SMIMERoots *x509.CertPool
 
+	// KeyDirectory looks for the OpenPGP key of the sender where it may be
+	// published. Nil keeps to the keys the message carries.
+	KeyDirectory *msgsign.Directory
+
 	// ReputationChecker scores the sender domain's aggregate reputation. Nil
 	// leaves it out of both the report and the blacklist score.
 	ReputationChecker *reputation.Checker
@@ -150,7 +154,7 @@ func NewReportGenerator(opts GeneratorOptions) *ReportGenerator {
 		headerAnalyzer:     NewHeaderAnalyzer(),
 		reputationChecker:  opts.ReputationChecker,
 		attachmentAnalyzer: attachment.New(attachment.Settings),
-		signatureVerifier:  &msgsign.Verifier{Roots: opts.SMIMERoots},
+		signatureVerifier:  &msgsign.Verifier{Roots: opts.SMIMERoots, Directory: opts.KeyDirectory},
 	}
 }
 

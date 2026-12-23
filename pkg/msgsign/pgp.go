@@ -169,29 +169,15 @@ func lenient(now time.Time) *packet.Config {
 }
 
 func (v *Verifier) checkPGP(_ context.Context, s *Signature, keys *keyring) {
-	signed := [][]byte{canonical(s.signed)}
-	data := dearmor(s.data)
-
-	switch s.Structure {
-	case StructureInline:
-		block, _ := clearsign.Decode(s.signed)
-		if block == nil {
-			s.unsupported("the signed block could not be read")
-			return
-		}
-		armored, err := io.ReadAll(block.ArmoredSignature.Body)
-		if err != nil {
-			s.unsupported("the signature block could not be read")
-			return
-		}
-		signed, data = [][]byte{block.Bytes}, armored
-	case StructureFile:
-		if s.File == "" {
-			s.Status = StatusUnverifiable
-			s.problem(CodeFile, "no attached file bears the name of this signature")
-			return
-		}
-		signed = fileForms(s.signed)
+	if s.Structure == StructureFile && s.File == "" {
+		s.Status = StatusUnverifiable
+		s.problem(CodeFile, "no attached file bears the name of this signature")
+		return
+	}
+	signed, data, err := s.pgpParts()
+	if err != nil {
+		s.unsupported(err.Error())
+		return
 	}
 
 	sig, err := readSignature(data, keys)
@@ -242,6 +228,26 @@ func (v *Verifier) checkPGP(_ context.Context, s *Signature, keys *keyring) {
 
 	s.Status = StatusValid
 	v.checkPGPKey(s, sig, found.entity, pub, matched)
+}
+
+// pgpParts returns the forms of what an OpenPGP signature covers, and its
+// packets.
+func (s *Signature) pgpParts() (signed [][]byte, data []byte, err error) {
+	switch s.Structure {
+	case StructureInline:
+		block, _ := clearsign.Decode(s.signed)
+		if block == nil {
+			return nil, nil, errors.New("the signed block could not be read")
+		}
+		if data, err = io.ReadAll(block.ArmoredSignature.Body); err != nil {
+			return nil, nil, errors.New("the signature block could not be read")
+		}
+		return [][]byte{block.Bytes}, data, nil
+	case StructureFile:
+		return fileForms(s.signed), dearmor(s.data), nil
+	}
+
+	return [][]byte{canonical(s.signed)}, dearmor(s.data), nil
 }
 
 // readSignature returns the signature of data to check: the first whose key

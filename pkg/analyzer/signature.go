@@ -23,9 +23,11 @@ package analyzer
 
 import (
 	"fmt"
+	"strings"
 
 	"git.happydns.org/happyDeliver/internal/model"
 	"git.happydns.org/happyDeliver/internal/utils"
+	"git.happydns.org/happyDeliver/pkg/emaildata/freemail"
 	"git.happydns.org/happyDeliver/pkg/msgsign"
 )
 
@@ -49,6 +51,7 @@ func messageSignatureReport(result *msgsign.Result) *model.MessageSignatureAnaly
 			"To have the content analyzed, send the same message signed but not encrypted.",
 		)}
 	}
+	analysis.KeyPublication = keyPublication(result.Publication)
 	if result.Unreadable {
 		analysis.ContentUnreadable = utils.PtrTo(true)
 	}
@@ -86,6 +89,75 @@ func messageSignature(s *msgsign.Signature) model.MessageSignature {
 	}
 
 	return signature
+}
+
+// keySourceNames is how each place a key is published in is called.
+var keySourceNames = map[msgsign.KeySource]string{
+	msgsign.SourceWKD:       "Web Key Directory",
+	msgsign.SourceDNS:       "OPENPGPKEY record",
+	msgsign.SourceKeyServer: "keyserver",
+}
+
+func keyPublication(p *msgsign.Publication) *model.KeyPublication {
+	if p == nil {
+		return nil
+	}
+
+	publication := &model.KeyPublication{Address: p.Address, Lookups: []model.KeyLookup{}}
+	issues := []model.Issue{}
+	// Nothing is published only when everybody answered so.
+	unpublished := len(p.Lookups) > 0
+	for _, l := range p.Lookups {
+		publication.Lookups = append(publication.Lookups, model.KeyLookup{
+			Source:   model.KeyLookupSource(l.Source),
+			Status:   model.KeyLookupStatus(l.Status),
+			Location: l.Location,
+		})
+		unpublished = unpublished && l.Status == msgsign.LookupAbsent && len(l.Problems) == 0
+
+		for _, problem := range l.Problems {
+			if problem.Code == msgsign.CodeUnconfirmed {
+				issues = append(issues, newIssue(model.IssueTypeSignatureKeyUnconfirmed, model.IssueSeverityLow, l.Location,
+					"The keyserver has your key, but not the confirmation that the address is yours: nobody finds the key by searching for the address.",
+					"Ask the keyserver to send the verification message to that address, and follow its link."))
+				continue
+			}
+			issues = append(issues, newIssue(model.IssueTypeSignatureKeyUnusable, model.IssueSeverityLow, l.Location,
+				fmt.Sprintf("%s: %s.", keySourceNames[l.Source], problem.Detail),
+				keyUnusableAdvice(l.Source)))
+		}
+		if l.Status == msgsign.LookupOther && len(l.Problems) == 0 {
+			issues = append(issues, newIssue(model.IssueTypeSignatureKeyOther, model.IssueSeverityMedium, l.Location,
+				fmt.Sprintf("%s: the key published for %s is not the one that signed this message. A recipient who looks the address up gets a key that does not verify it.", keySourceNames[l.Source], p.Address),
+				"Publish the key you sign with, or sign with the one you publish."))
+		}
+	}
+
+	if unpublished {
+		advice := fmt.Sprintf("Serve the binary form of your public key at %s, or publish it in an OPENPGPKEY record at %s if your domain has DNSSEC.", p.WKDLocation, p.DNSLocation)
+		if freemail.Is(p.Address[strings.LastIndexByte(p.Address, '@')+1:]) {
+			advice = "The domain is not yours to publish on: upload your key to https://keys.openpgp.org and confirm your address there."
+		}
+		issues = append(issues, newIssue(model.IssueTypeSignatureKeyUnpublished, model.IssueSeverityLow, "",
+			fmt.Sprintf("The key of %s was not found where mail clients look for it: a recipient who writes to you or checks your signature for the first time has to be given the key.", p.Address),
+			advice))
+	}
+	if len(issues) > 0 {
+		publication.Issues = &issues
+	}
+
+	return publication
+}
+
+func keyUnusableAdvice(source msgsign.KeySource) string {
+	switch source {
+	case msgsign.SourceWKD:
+		return "Serve the key at that URL in its binary form (gpg --export, without --armor), over HTTPS with a valid certificate. If openpgpkey is a name your domain only has because of a wildcard record, give it a TXT record of its own so that the wildcard no longer applies."
+	case msgsign.SourceDNS:
+		return "Sign the zone with DNSSEC, or publish the key in a Web Key Directory instead."
+	default:
+		return "Upload the key again."
+	}
 }
 
 func messageSigner(s *msgsign.Signer) *model.MessageSigner {
@@ -154,7 +226,7 @@ func signatureIssue(s *msgsign.Signature, p msgsign.Problem) model.Issue {
 				"Have your mail client include your certificate in the messages it signs.")
 		}
 		return newIssue(model.IssueTypeSignatureKeyMissing, model.IssueSeverityLow, "",
-			"The message does not carry the public key of its signer, so a recipient who does not already have it cannot verify the signature.",
+			"The public key of the signer was not found, so a recipient who does not already have it cannot verify the signature.",
 			"Attach your public key to the messages you sign, or have your mail client add an Autocrypt header.")
 	case msgsign.CodeTruncated:
 		return newIssue(model.IssueTypeSignatureUnverifiable, model.IssueSeverityInfo, "",
@@ -174,7 +246,7 @@ func signatureIssue(s *msgsign.Signature, p msgsign.Problem) model.Issue {
 	case msgsign.CodeKeyExpired:
 		return newIssue(model.IssueTypeSignatureKeyExpired, model.IssueSeverityMedium, "",
 			because(fmt.Sprintf("The %s of the signer is out of its validity period", credential)),
-			fmt.Sprintf("Renew your %s, and send the new version to your recipients.", credential))
+			fmt.Sprintf("Renew your %s, and give the new version to your recipients.", credential))
 	case msgsign.CodeKeyRevoked:
 		return newIssue(model.IssueTypeSignatureKeyRevoked, model.IssueSeverityHigh, "",
 			"The key of the signer was revoked: mail clients warn that the signature is not to be trusted.",

@@ -1,5 +1,7 @@
 import type {
     Issue,
+    KeyLookup,
+    KeyPublication,
     MessageSignature,
     MessageSignatureAnalysis,
     MessageSigner,
@@ -23,14 +25,49 @@ export const structureNames: Record<MessageSignature["structure"], string> = {
 };
 
 export function signatureIssues(analysis: MessageSignatureAnalysis): Issue[] {
-    return [...(analysis.issues ?? []), ...analysis.signatures.flatMap((s) => s.issues ?? [])];
+    return [
+        ...(analysis.issues ?? []),
+        ...analysis.signatures.flatMap((s) => s.issues ?? []),
+        ...(analysis.key_publication?.issues ?? []),
+    ];
 }
 
 export const keySourceNames: Record<MessageSigner["key_source"], string> = {
     certificate: "Certificate in the signature",
     attached: "Attached to the message",
     autocrypt: "Autocrypt header of the message",
+    wkd: "Web Key Directory of the domain",
+    openpgpkey: "DNS of the domain (OPENPGPKEY)",
+    keyserver: "Keyserver",
 };
+
+export const lookupNames: Record<KeyLookup["source"], string> = {
+    wkd: "Web Key Directory",
+    openpgpkey: "DNS (OPENPGPKEY)",
+    keyserver: "Keyserver",
+};
+
+export const lookupStatusNames: Record<KeyLookup["status"], string> = {
+    found: "publishes this key",
+    other_key: "does not publish this key",
+    absent: "nothing published",
+    failed: "no usable answer",
+};
+
+/** Whether a reader who looks the address up gets the key, in the line of its card. */
+export function publicationVerdict(p: KeyPublication): { status: CheckStatus; summary: string } {
+    const found = p.lookups.filter((l) => l.status === "found");
+    if (found.length > 0) {
+        return {
+            status: "pass",
+            summary: `Found through ${found.map((l) => lookupNames[l.source]).join(", ")}`,
+        };
+    }
+    if (p.lookups.some((l) => l.status === "failed")) {
+        return { status: "neutral", summary: "Not found, but not every lookup got an answer" };
+    }
+    return { status: "neutral", summary: "Not found where mail clients look for it" };
+}
 
 /** What became of a signature, in the line of its card. */
 export function signatureVerdict(s: MessageSignature): { status: CheckStatus; summary: string } {

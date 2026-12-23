@@ -7,7 +7,7 @@ An open-source email deliverability testing platform that analyzes test emails a
 ## Features
 
 - **Complete Email Analysis**: Analyzes SPF, DKIM, DMARC, BIMI, ARC, SpamAssassin and rspamd scores, DNS records, blacklist status, content quality, and more
-- **PGP & S/MIME Signatures**: Verifies the signature of the content, and tells who signed and what would keep recipients from trusting it
+- **PGP & S/MIME Signatures**: Verifies the signature of the content, and tells who signed, whether their key is published (WKD, DNS), and what would keep recipients from trusting it
 - **REST API**: Full-featured API for creating tests and retrieving reports
 - **LMTP Server**: Built-in LMTP server for seamless MTA integration
 - **Scoring System**: Gives A to F grades and scoring with weighted factors across dns, authentication, spam, blacklists, content, and headers
@@ -333,11 +333,14 @@ Safeguards: addresses not routable on the Internet are never connected to (unles
 
 #### PGP and S/MIME Signatures
 
-When the content of a message is signed, the report tells whether the signature still matches it, who made it, and what would keep a recipient from verifying it: a key that is missing, expired or revoked, a certificate no mail client recognizes, an address other than the `From` one. Only a signature that no longer matches costs points (10, on the content grade); a message without signature loses none. OpenPGP keys are read from the message itself (attached, or in its `Autocrypt` header) and never kept. Encrypted messages are recognized but not decrypted, so their content is left out of the grade. Certificate revocation (OCSP, CRL) is not checked.
+When the content of a message is signed, the report tells whether the signature still matches it, who made it, and what would keep a recipient from verifying it: a key that is missing, expired or revoked, a certificate no mail client recognizes, an address other than the `From` one. Only a signature that no longer matches costs points (10, on the content grade); a message without signature loses none. OpenPGP keys are read from the message itself (attached, or in its `Autocrypt` header), and looked for where the sender may publish them; none is ever kept. Encrypted messages are recognized but not decrypted, so their content is left out of the grade. Certificate revocation (OCSP, CRL) is not checked.
 
 | Flag | Environment variable | Default | Description |
 |------|----------------------|---------|-------------|
+| `-openpgp-keyserver` | `HAPPYDELIVER_OPENPGP_KEYSERVER` | *none* | URL of a keyserver to look the key up on, such as `https://keys.openpgp.org` (any server speaking its VKS interface). See below what it learns |
 | `-smime-roots` | `HAPPYDELIVER_SMIME_ROOTS` | *the authorities Mozilla trusts for email* | PEM file of the authorities recognized for S/MIME, for an organization running its own. It replaces the embedded list. `none` leaves the issuers unexamined |
+
+For a message signed with OpenPGP, and only then, the key is looked up by the `From` address in two places its domain controls: its Web Key Directory (HTTPS requests to `openpgpkey.<domain>` or `<domain>`) and an `OPENPGPKEY` DNS record, which only counts when the resolver of `-dns-resolver` validates it with DNSSEC. The report tells whether the signing key is published there, and otherwise the exact URL and DNS name to publish it at. Looking on a keyserver is off by default because it tells a third party about your users: it receives the address of the sender and the fingerprint of their key.
 
 #### Postfix LMTP Transport
 

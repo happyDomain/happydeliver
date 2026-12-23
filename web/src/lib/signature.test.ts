@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { MessageSignatureAnalysis } from "#lib/api/types.gen.js";
-import { messageSignatureStatus } from "#lib/signature.js";
+import { messageSignatureStatus, publicationVerdict } from "#lib/signature.js";
 
 const signed: MessageSignatureAnalysis = {
     signatures: [{ format: "pgp", structure: "multipart_signed", status: "not_checked" }],
@@ -54,5 +54,29 @@ describe("messageSignatureStatus", () => {
         expect(messageSignatureStatus({ signatures: [], encryption: "smime" }).label).toBe(
             "Encrypted",
         );
+    });
+});
+
+describe("publicationVerdict", () => {
+    const lookup = (source: "wkd" | "openpgpkey", status: "found" | "absent" | "failed") => ({
+        source,
+        status,
+        location: "",
+    });
+
+    it("needs a single place to publish the key", () => {
+        const verdict = publicationVerdict({
+            address: "alice@example.com",
+            lookups: [lookup("wkd", "found"), lookup("openpgpkey", "failed")],
+        });
+        expect(verdict.status).toBe("pass");
+    });
+
+    it("does not call unpublished what it could not look up", () => {
+        const verdict = publicationVerdict({
+            address: "alice@example.com",
+            lookups: [lookup("wkd", "absent"), lookup("openpgpkey", "failed")],
+        });
+        expect(verdict.summary).toContain("not every lookup got an answer");
     });
 });

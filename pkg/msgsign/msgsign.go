@@ -196,6 +196,10 @@ func (s *Signature) problem(code Code, detail string) {
 type Result struct {
 	Signatures []*Signature
 
+	// Publication is where the OpenPGP key of the author was looked for, nil
+	// when it was not.
+	Publication *Publication
+
 	// Encrypted is the format of the encryption, empty when there is none.
 	Encrypted Format
 

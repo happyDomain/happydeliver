@@ -40,7 +40,9 @@ import (
 	"git.happydns.org/happyDeliver/internal/reputation"
 	"git.happydns.org/happyDeliver/internal/utils"
 
+	"git.happydns.org/happyDeliver/pkg/bimi"
 	"git.happydns.org/happyDeliver/pkg/mailmsg"
+	"git.happydns.org/happyDeliver/pkg/msgsign"
 	"git.happydns.org/happyDeliver/pkg/urlprobe"
 )
 
@@ -65,12 +67,31 @@ func NewEmailAnalyzer(cfg *config.Config) *EmailAnalyzer {
 		RspamdScanURL:     cfg.Analysis.RspamdScanURL,
 		VMCRoots:          cfg.Analysis.VMCRoots,
 		SMIMERoots:        cfg.Analysis.SMIMERoots,
+		KeyDirectory:      keyDirectory(cfg),
 		ReputationChecker: reputation.NewChecker(blacklist.Provider(), cfg.Analysis.Blacklist).WithHost(checkerhost.FromConfig(cfg)),
 	})
 
 	return &EmailAnalyzer{
 		generator: generator,
 	}
+}
+
+// keyDirectory is where the OpenPGP keys of the senders are looked for.
+func keyDirectory(cfg *config.Config) *msgsign.Directory {
+	directory := &msgsign.Directory{
+		// The host comes from the message, as those of BIMI files do.
+		WKD:       bimi.NewHTTPClient(cfg.Analysis.HTTPTimeout),
+		KeyServer: cfg.Analysis.OpenPGPKeyServer,
+		Timeout:   cfg.Analysis.HTTPTimeout,
+	}
+	resolver, err := NewValidatingResolver(cfg.Analysis.DNSResolver, cfg.Analysis.DNSTimeout)
+	if err != nil {
+		log.Printf("OPENPGPKEY lookups disabled: %v", err)
+	} else {
+		directory.DNS = resolver
+	}
+
+	return directory
 }
 
 // LimitProbes holds the URL probes of every analysis to the bounds of gate,

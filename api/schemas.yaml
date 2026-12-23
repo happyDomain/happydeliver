@@ -440,6 +440,10 @@ components:
             - signature_untrusted
             - signature_wrong_usage
             - signature_identity_mismatch
+            - signature_key_unpublished
+            - signature_key_other
+            - signature_key_unusable
+            - signature_key_unconfirmed
             - message_encrypted
 
             # Read off the headers
@@ -708,6 +712,8 @@ components:
           items:
             $ref: '#/components/schemas/Issue'
           description: About the envelope as a whole rather than one signature.
+        key_publication:
+          $ref: '#/components/schemas/KeyPublication'
 
     MessageSignatureFormat:
       type: string
@@ -764,6 +770,50 @@ components:
             $ref: '#/components/schemas/Issue'
           description: What to change about this signature.
 
+    KeyPublication:
+      type: object
+      description: >-
+        Where the OpenPGP key of the From address was looked for. Absent when
+        the message has no OpenPGP signature.
+      required:
+        - address
+        - lookups
+      properties:
+        address:
+          type: string
+          description: The address the key was looked up for.
+          example: alice@example.com
+        lookups:
+          type: array
+          items:
+            $ref: '#/components/schemas/KeyLookup'
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/Issue'
+
+    KeyLookup:
+      type: object
+      required:
+        - source
+        - status
+        - location
+      properties:
+        source:
+          type: string
+          enum: [wkd, openpgpkey, keyserver]
+          description: "Web Key Directory, OPENPGPKEY DNS record (RFC 7929), or the keyserver this instance asks."
+        status:
+          type: string
+          enum: [found, other_key, absent, failed]
+          description: >-
+            found: the key that signed is published there; other_key: what is
+            published there is not that key; absent: nothing is; failed: no
+            usable answer, which does not tell whether it is published.
+        location:
+          type: string
+          description: The URL or the DNS name asked.
+
     MessageSigner:
       type: object
       description: >-
@@ -793,11 +843,13 @@ components:
           example: RSA 2048
         key_source:
           type: string
-          enum: [certificate, attached, autocrypt]
+          enum: [certificate, attached, autocrypt, wkd, openpgpkey, keyserver]
           description: >-
             Where the key was found. certificate: in the S/MIME signature;
             attached: in a part of the message; autocrypt: in its Autocrypt
-            header. A key the message brings along proves that the content was
+            header; wkd: in the Web Key Directory of the sender's domain;
+            openpgpkey: in its DNS; keyserver: on the keyserver this instance
+            asks. A key the message brings along proves that the content was
             not altered, not who wrote it.
         issuer:
           type: string
