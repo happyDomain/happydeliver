@@ -1121,6 +1121,23 @@ func TestHeaderAnalyzer_ParseEmailDate(t *testing.T) {
 			expectDay:   24,
 		},
 		{
+			// RFC 5322 section 3.3 makes the seconds optional.
+			name:        "Without seconds",
+			dateStr:     "Mon, 2 Jan 2006 15:04 -0700",
+			expectError: false,
+			expectYear:  2006,
+			expectMonth: 1,
+			expectDay:   2,
+		},
+		{
+			name:        "Without day of week nor seconds",
+			dateStr:     "2 Jan 2006 15:04 +0000 (UTC)",
+			expectError: false,
+			expectYear:  2006,
+			expectMonth: 1,
+			expectDay:   2,
+		},
+		{
 			name:        "Invalid date format",
 			dateStr:     "not a date",
 			expectError: true,

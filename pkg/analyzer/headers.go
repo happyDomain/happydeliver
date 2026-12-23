@@ -239,19 +239,10 @@ func (h *HeaderAnalyzer) parseEmailDate(dateStr string) (time.Time, error) {
 	// Remove timezone name in parentheses if present
 	dateStr = regexp.MustCompile(`\s*\([^)]+\)\s*$`).ReplaceAllString(strings.TrimSpace(dateStr), "")
 
-	// Try parsing with common email date formats
-	formats := []string{
-		time.RFC1123Z, // "Mon, 02 Jan 2006 15:04:05 -0700"
-		time.RFC1123,  // "Mon, 02 Jan 2006 15:04:05 MST"
-		"Mon, 2 Jan 2006 15:04:05 -0700",
-		"Mon, 2 Jan 2006 15:04:05 MST",
-		"2 Jan 2006 15:04:05 -0700",
-	}
-
-	for _, format := range formats {
-		if parsedTime, err := time.Parse(format, dateStr); err == nil {
-			return parsedTime, nil
-		}
+	// net/mail reads every date-time RFC 5322 section 3.3 allows, among them
+	// the ones without seconds, which a fixed list of layouts would miss.
+	if parsedTime, err := mail.ParseDate(dateStr); err == nil {
+		return parsedTime, nil
 	}
 
 	return time.Time{}, fmt.Errorf("unable to parse date string: %s", dateStr)
