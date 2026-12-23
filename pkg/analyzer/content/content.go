@@ -130,6 +130,11 @@ type Results struct {
 	// here like every other fact.
 	Rspamd *model.RspamdResult
 
+	// SignatureBroken reports that the OpenPGP or S/MIME signature of the
+	// message no longer matches what it signs. It is attached before Read, as
+	// Rspamd is.
+	SignatureBroken bool
+
 	// BodyTruncated reports that the MIME body stopped short of its end, so the
 	// parts analysed above are only the ones that arrived. What is missing from
 	// them says nothing about the message that was sent, hence the criteria it

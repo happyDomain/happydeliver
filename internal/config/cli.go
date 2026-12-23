@@ -25,6 +25,7 @@ import (
 	"flag"
 
 	"git.happydns.org/happyDeliver/pkg/bimi"
+	"git.happydns.org/happyDeliver/pkg/msgsign"
 )
 
 // declareFlags registers flags for the structure Options.
@@ -50,6 +51,7 @@ func declareFlags(o *Config) {
 	flag.StringVar(&o.Analysis.RspamdAPIURL, "rspamd-api-url", o.Analysis.RspamdAPIURL, "rspamd API URL for symbol descriptions (default: use embedded list)")
 	flag.StringVar(&o.Analysis.RspamdScanURL, "rspamd-scan-url", o.Analysis.RspamdScanURL, "rspamd normal worker URL to submit uploaded messages to for a content scan, e.g. http://127.0.0.1:11333 (default: do not scan uploads)")
 	flag.StringVar(&o.Analysis.VMCRootsFile, "bimi-vmc-roots", o.Analysis.VMCRootsFile, `PEM file of trusted BIMI root certificates ("`+bimi.DisableVMCRoots+`" to skip the check; default: use embedded bundle)`)
+	flag.StringVar(&o.Analysis.SMIMERootsFile, "smime-roots", o.Analysis.SMIMERootsFile, `PEM file of the authorities recognized for S/MIME signatures ("`+msgsign.DisableRoots+`" to skip the check; default: those Mozilla trusts for email)`)
 	flag.BoolVar(&o.Analysis.Blacklist.Warmup, "blacklist-warmup", o.Analysis.Blacklist.Warmup, "Download the blacklist feeds in background at startup instead of leaving it to the first check that needs them")
 	flag.DurationVar(&o.Analysis.Blacklist.WarmupInterval, "blacklist-warmup-interval", o.Analysis.Blacklist.WarmupInterval, "How often the blacklist feed cache warmup repeats once enabled, to keep the feeds refreshed on a quiet instance (keep it under 48h). 0 = at startup only")
 	flag.DurationVar(&o.ReportRetention, "report-retention", o.ReportRetention, "How long to keep reports (e.g., 168h, 720h). 0 = keep forever")

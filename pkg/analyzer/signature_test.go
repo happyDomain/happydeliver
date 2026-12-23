@@ -22,6 +22,7 @@
 package analyzer
 
 import (
+	"bytes"
 	"os"
 	"testing"
 
@@ -40,6 +41,11 @@ func signedReport(t *testing.T, name string) *model.Report {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return reportOf(t, raw)
+}
+
+func reportOf(t *testing.T, raw []byte) *model.Report {
+	t.Helper()
 	email, err := mailmsg.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -85,5 +91,40 @@ func TestSignatureReportEncrypted(t *testing.T) {
 func TestSignatureReportUnsigned(t *testing.T) {
 	if messageSignatureReport(&msgsign.Result{}) != nil {
 		t.Error("an unsigned message has a signature block")
+	}
+}
+
+// Only an altered content costs points: everything else a signature can be
+// wrong about is either the sender's choice or a limit of ours.
+func TestSignaturePenalty(t *testing.T) {
+	penalty := func(report *model.Report) (total int) {
+		for _, issue := range *report.ContentAnalysis.Issues.Structure {
+			if issue.Type == model.IssueTypeSignatureInvalid && issue.Penalty != nil {
+				total += *issue.Penalty
+			}
+		}
+		return total
+	}
+
+	raw, err := os.ReadFile("../msgsign/testdata/pgp-autocrypt.eml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	altered := reportOf(t, bytes.Replace(raw, []byte("Hello,"), []byte("Hallo,"), 1))
+	if got := penalty(altered); got != 10 {
+		t.Errorf("an altered content costs %d points, want 10", got)
+	}
+
+	want := signedReport(t, "pgp-autocrypt.eml").Summary.ContentScore
+	if got := altered.Summary.ContentScore; got != want-10 {
+		t.Errorf("altered content scores %d, want %d", got, want-10)
+	}
+	for _, name := range []string{
+		"pgp-nokey.eml", "pgp-sha1.eml", "pgp-expired-key.eml", "pgp-revoked-key.eml", "pgp-other-address.eml",
+		"smime-keyid.eml", "smime-self-signed.eml", "smime-expired.eml", "smime-server-cert.eml",
+	} {
+		if got := signedReport(t, name).Summary.ContentScore; got != want {
+			t.Errorf("%s: content scores %d, want %d", name, got, want)
+		}
 	}
 }

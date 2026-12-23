@@ -38,6 +38,7 @@ import (
 
 	"git.happydns.org/happyDeliver/pkg/bimi"
 	"git.happydns.org/happyDeliver/pkg/domainname"
+	"git.happydns.org/happyDeliver/pkg/msgsign"
 	"git.happydns.org/happyDeliver/pkg/urlprobe"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
@@ -145,7 +146,15 @@ type AnalysisConfig struct {
 	// VMCRoots is the pool built from VMCRootsFile by Validate. It is not
 	// configurable directly: the file is read once at startup so a broken
 	// trust policy is reported there rather than on every analysis.
-	VMCRoots  *x509.CertPool `json:"-"`
+	VMCRoots *x509.CertPool `json:"-"`
+	// SMIMERootsFile names the PEM file of the authorities recognized for the
+	// S/MIME signature of a message. Empty uses the list embedded in the
+	// binary, msgsign.DisableRoots leaves the issuers unexamined.
+	SMIMERootsFile string
+	// SMIMERoots is the pool built from SMIMERootsFile by Validate, as
+	// VMCRoots is.
+	SMIMERoots *x509.CertPool `json:"-"`
+
 	Blacklist BlacklistConfig
 	MXProbe   MXProbeConfig
 }
@@ -318,6 +327,11 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("invalid BIMI root certificates: %w", err)
 	}
 	c.Analysis.VMCRoots = roots
+
+	c.Analysis.SMIMERoots, err = msgsign.LoadRoots(c.Analysis.SMIMERootsFile)
+	if err != nil {
+		return fmt.Errorf("invalid S/MIME root certificates: %w", err)
+	}
 
 	c.OutboundGuard, err = netguard.New("outbound", "-outbound-allowed-target", c.OutboundAllowedTargets)
 	if err != nil {

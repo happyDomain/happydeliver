@@ -27,6 +27,7 @@ import "git.happydns.org/happyDeliver/pkg/reading"
 // by nobody, and the tests say so.
 var contentDefects = []*reading.Defect{
 	defectTruncatedBody,
+	defectBrokenSignature,
 	defectBrokenHTML,
 	defectMissingPlaintext,
 	defectHTMLRemark,
@@ -61,6 +62,14 @@ var (
 		Name:      "truncated_body",
 		Uncharged: "the criteria the missing parts would have decided leave the scale instead, which already answers for it",
 	}
+
+	// defectBrokenSignature: a content its OpenPGP or S/MIME signature does not
+	// match any more, which the recipient's client warns about.
+	//
+	// It is the one verdict on a signature that costs anything. A missing key,
+	// an unknown authority or a format not supported here says nothing of the
+	// message, and not signing at all is the choice of most senders.
+	defectBrokenSignature = &reading.Defect{Name: "broken_signature", Family: familyBrokenSignature}
 
 	// defectBrokenHTML: markup the parser could not read through.
 	defectBrokenHTML = &reading.Defect{Name: "broken_html"}

@@ -30,6 +30,7 @@ import (
 	"git.happydns.org/happyDeliver/pkg/emaildata/disposable"
 	"git.happydns.org/happyDeliver/pkg/emaildata/freemail"
 	"git.happydns.org/happyDeliver/pkg/emaildata/shorteners"
+	"git.happydns.org/happyDeliver/pkg/msgsign"
 	"git.happydns.org/happyDeliver/pkg/rspamd"
 	"git.happydns.org/happyDeliver/web"
 )
@@ -63,6 +64,7 @@ var embeddedWorks = []notice{
 	{Attribution: caniemail.Attribution, License: caniemail.License},
 	{Attribution: rspamd.Attribution, License: rspamd.License},
 	{Attribution: bimi.RootsAttribution},
+	{Attribution: msgsign.RootsAttribution, License: msgsign.RootsLicense},
 	{Attribution: web.FontsAttribution, License: web.FontsLicense},
 	{Attribution: web.BootstrapAttribution, License: web.BootstrapLicense},
 	{Attribution: web.BootstrapIconsAttribution, License: web.BootstrapIconsLicense},

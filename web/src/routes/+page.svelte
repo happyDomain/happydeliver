@@ -195,6 +195,15 @@
             variant: "primary" as const,
         },
         {
+            icon: "bi-pen",
+            title: "PGP & S/MIME",
+            description:
+                "Signed messages verified as your recipients would: intact content, signer identity and certificate chain.",
+            variant: "success" as const,
+            onclick: createTest,
+            linkLabel: "Send a test email",
+        },
+        {
             icon: "bi-hdd-network",
             title: "Sending Server",
             description:

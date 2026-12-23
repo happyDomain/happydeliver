@@ -49,6 +49,7 @@ const (
 // defect of contentDefects to having a place.
 var defectShownUnder = map[*reading.Defect]shownUnder{
 	defectTruncatedBody:      shownStructure,
+	defectBrokenSignature:    shownStructure,
 	defectBrokenHTML:         shownStructure,
 	defectMissingPlaintext:   shownStructure,
 	defectTextHTMLMismatch:   shownTextAlternative,

@@ -125,3 +125,22 @@ fingerprints against the authority's own repository before committing:
 ```sh
 ./pkg/bimi/roots/update.sh
 ```
+
+## Certificate authorities trusted for email
+
+- **File**: `pkg/msgsign/roots/email-roots.pem`
+- **Upstream**: [Mozilla's root store](https://wiki.mozilla.org/CA/Included_Certificates),
+  as published by the [Common CA Database](https://www.ccadb.org/resources)
+- **License**: [CDLA-Permissive-2.0](https://cdla.dev/permissive-2-0/), full
+  text in `pkg/msgsign/roots/email-roots.LICENSE`
+- **Modified**: no (each certificate is embedded exactly as its authority issued
+  it; only those Mozilla trusts for email are kept)
+
+Used to tell whether the S/MIME certificate a message is signed with was issued
+by an authority mail clients recognize.
+
+**To refresh the bundle**:
+
+```sh
+./pkg/msgsign/roots/update.sh
+```

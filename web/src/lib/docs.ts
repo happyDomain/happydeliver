@@ -197,6 +197,7 @@ export function headerDocLinks(header: string): DocLink[] {
  * the advice the analysis wrote is the better guide.
  */
 const issueDocs: Partial<Record<string, DocLink[]>> = {
+    signature_invalid: [docs.multipartSigned],
     signature_malformed: [docs.multipartSigned],
     signature_not_7bit: [docs.multipartSigned],
     signature_inline: [docs.pgpMimeSigned],

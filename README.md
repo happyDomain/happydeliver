@@ -7,6 +7,7 @@ An open-source email deliverability testing platform that analyzes test emails a
 ## Features
 
 - **Complete Email Analysis**: Analyzes SPF, DKIM, DMARC, BIMI, ARC, SpamAssassin and rspamd scores, DNS records, blacklist status, content quality, and more
+- **PGP & S/MIME Signatures**: Verifies the signature of the content, and tells who signed and what would keep recipients from trusting it
 - **REST API**: Full-featured API for creating tests and retrieving reports
 - **LMTP Server**: Built-in LMTP server for seamless MTA integration
 - **Scoring System**: Gives A to F grades and scoring with weighted factors across dns, authentication, spam, blacklists, content, and headers
@@ -329,6 +330,14 @@ Safeguards: addresses not routable on the Internet are never connected to (unles
 | `-mx-probe-witness` | `HAPPYDELIVER_MX_PROBE_WITNESS` | `gmail-smtp-in.l.google.com` | MX known to accept connections, to tell a blocked port 25 from servers that are down |
 | `-mx-probe-cache-ttl` | `HAPPYDELIVER_MX_PROBE_CACHE_TTL` | `10m` | How long the result of a domain is reused |
 | `-outbound-allowed-target` | `HAPPYDELIVER_OUTBOUND_ALLOWED_TARGET` or `HAPPYDOMAIN_OUTBOUND_ALLOWED_TARGET` | *public addresses only* | IP address or CIDR block the probes may reach although it is not publicly routable, as happyDomain's option of the same name; repeated or comma separated, `none` clears it. Anyone testing a domain whose MX points there gets the instance to connect to it |
+
+#### PGP and S/MIME Signatures
+
+When the content of a message is signed, the report tells whether the signature still matches it, who made it, and what would keep a recipient from verifying it: a key that is missing, expired or revoked, a certificate no mail client recognizes, an address other than the `From` one. Only a signature that no longer matches costs points (10, on the content grade); a message without signature loses none. OpenPGP keys are read from the message itself (attached, or in its `Autocrypt` header) and never kept. Encrypted messages are recognized but not decrypted, so their content is left out of the grade. Certificate revocation (OCSP, CRL) is not checked.
+
+| Flag | Environment variable | Default | Description |
+|------|----------------------|---------|-------------|
+| `-smime-roots` | `HAPPYDELIVER_SMIME_ROOTS` | *the authorities Mozilla trusts for email* | PEM file of the authorities recognized for S/MIME, for an organization running its own. It replaces the embedded list. `none` leaves the issuers unexamined |
 
 #### Postfix LMTP Transport
 

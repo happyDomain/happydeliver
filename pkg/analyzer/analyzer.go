@@ -64,6 +64,7 @@ func NewEmailAnalyzer(cfg *config.Config) *EmailAnalyzer {
 		RspamdAPIURL:      cfg.Analysis.RspamdAPIURL,
 		RspamdScanURL:     cfg.Analysis.RspamdScanURL,
 		VMCRoots:          cfg.Analysis.VMCRoots,
+		SMIMERoots:        cfg.Analysis.SMIMERoots,
 		ReputationChecker: reputation.NewChecker(blacklist.Provider(), cfg.Analysis.Blacklist).WithHost(checkerhost.FromConfig(cfg)),
 	})
 

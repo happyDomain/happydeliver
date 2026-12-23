@@ -425,10 +425,21 @@ components:
             - scan_skipped
 
             # Read off the OpenPGP and S/MIME envelope of the content
+            - signature_invalid
             - signature_malformed
             - signature_not_7bit
             - signature_partial
             - signature_inline
+            - signature_unsupported
+            - signature_unverifiable
+            - signature_key_missing
+            - signature_key_expired
+            - signature_key_revoked
+            - signature_expired
+            - signature_weak
+            - signature_untrusted
+            - signature_wrong_usage
+            - signature_identity_mismatch
             - message_encrypted
 
             # Read off the headers
@@ -580,7 +591,7 @@ components:
             What the report files the finding under. The values from
             broken_html to sender_domain_mismatch are read off the body of the
             message, those from malware_detected to scan_skipped off what it
-            carries alongside, those from signature_malformed to
+            carries alongside, those from signature_invalid to
             message_encrypted off the OpenPGP and S/MIME envelope of its
             content, those from missing_header to
             dkim_misaligned off its headers, those from spf_missing
@@ -723,16 +734,87 @@ components:
             attached file rather than of the message.
         status:
           type: string
-          enum: [not_checked]
-          description: "What the signature is worth. not_checked: it was found, but not verified."
+          enum: [not_checked, valid, invalid, unverifiable, unsupported]
+          description: >-
+            What the signature says of the content, apart from who made it.
+            valid: the content is the one signed; invalid: it was altered since,
+            which is the only status that costs points, in the content grade;
+            unverifiable: something is missing to tell, usually the key of the
+            signer; unsupported: this instance cannot check this kind of
+            signature; not_checked: found, but not verified.
         file:
           type: string
           description: The attached file the signature is about, when structure is attached_file.
+        signed_at:
+          type: string
+          format: date-time
+          description: When the signer claims to have signed.
+        hash:
+          type: string
+          description: Digest algorithm the signature uses.
+          example: SHA-256
+        key_id:
+          type: string
+          description: The OpenPGP key the signature names, by fingerprint or by key ID.
+        signer:
+          $ref: '#/components/schemas/MessageSigner'
         issues:
           type: array
           items:
             $ref: '#/components/schemas/Issue'
           description: What to change about this signature.
+
+    MessageSigner:
+      type: object
+      description: >-
+        Who made a signature, as the key or the certificate says. Absent when
+        it was not found.
+      required:
+        - addresses
+        - fingerprint
+        - algorithm
+        - key_source
+      properties:
+        name:
+          type: string
+          example: Alice Example
+        addresses:
+          type: array
+          items:
+            type: string
+          description: The email addresses the key or the certificate names.
+          example: ["alice@example.com"]
+        fingerprint:
+          type: string
+          description: Fingerprint of the OpenPGP primary key, or SHA-256 of the certificate, in uppercase hexadecimal.
+        algorithm:
+          type: string
+          description: Algorithm and size of the key.
+          example: RSA 2048
+        key_source:
+          type: string
+          enum: [certificate, attached, autocrypt]
+          description: >-
+            Where the key was found. certificate: in the S/MIME signature;
+            attached: in a part of the message; autocrypt: in its Autocrypt
+            header. A key the message brings along proves that the content was
+            not altered, not who wrote it.
+        issuer:
+          type: string
+          description: The authority that issued the certificate.
+        not_before:
+          type: string
+          format: date-time
+          description: Start of the validity of the certificate.
+        not_after:
+          type: string
+          format: date-time
+          description: End of the validity of the certificate.
+        trusted:
+          type: boolean
+          description: >-
+            Whether the certificate leads to an authority recognized for email.
+            Absent for OpenPGP, and when the instance recognizes none.
 
     AttachmentAnalysis:
       type: object

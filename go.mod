@@ -1,6 +1,6 @@
 module git.happydns.org/happyDeliver
 
-go 1.26.0
+go 1.27.0
 
 require (
 	git.happydns.org/checker-blacklist v0.5.3
@@ -13,6 +13,7 @@ require (
 	git.happydns.org/svg-tiny-ps v1.0.0
 	github.com/JGLTechnologies/gin-rate-limit v1.5.9
 	github.com/ProtonMail/go-crypto v1.5.2
+	github.com/digitorus/pkcs7 v0.0.0-20261207145846-7cfcfa4eef35
 	github.com/emersion/go-message v0.18.2
 	github.com/emersion/go-smtp v0.26.0
 	github.com/gabriel-vasile/mimetype v1.4.17

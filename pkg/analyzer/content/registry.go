@@ -32,6 +32,7 @@ var contentChecks = []contentCheck{
 	// A body that stops short qualifies everything said below it, which only
 	// ever saw the parts that arrived. It is read first for that reason.
 	truncatedBodyCheck,
+	brokenSignatureCheck,
 
 	brokenHTMLCheck,
 	missingPlaintextCheck,

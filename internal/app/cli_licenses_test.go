@@ -75,6 +75,9 @@ func TestLicensesNameEveryEmbeddedWork(t *testing.T) {
 		// are named for where they come from.
 		"Mark Verifying Authority root certificates",
 		"https://bimigroup.org/vmc-issuers/",
+		// The authorities trusted for email, whose license travels with them.
+		"Certificate authorities trusted for email (S/MIME)",
+		"Community Data License Agreement - Permissive - Version 2.0",
 		// The typefaces of the web interface, OFL-1.1, one copyright line each.
 		"The Lexend Project Authors",
 		"The Roboto Project Authors",

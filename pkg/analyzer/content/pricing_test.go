@@ -92,6 +92,7 @@ func speakingResults() *Results {
 		// under example.com, so the sender's own domain is another one.
 		email:           &mailmsg.Message{From: &mail.Address{Address: "campaign@example.net"}},
 		BodyTruncated:   true,
+		SignatureBroken: true,
 		HTMLValid:       false,
 		htmlDocument:    document,
 		HTMLContent:     markup,
@@ -142,8 +143,13 @@ func speakingResults() *Results {
 // What the content score lost is what its issues say fixing them brings back.
 func TestContentPenaltiesAddUpToTheScore(t *testing.T) {
 	analyzer := NewAnalyzer(time.Second)
+	// One of everything costs more than there is to lose: the signature is
+	// counted apart.
+	everything := speakingResults()
+	everything.SignatureBroken = false
 	for name, results := range map[string]*Results{
-		"a message carrying one of everything": speakingResults(),
+		"a message carrying one of everything": everything,
+		"a broken signature":                   {SignatureBroken: true, TextContent: "hello"},
 		"HTML without text, an image without alt": {HTMLValid: true, HTMLContent: "<p>hello</p>",
 			Images: []ImageCheck{{Src: "https://example.com/a.png"}}},
 	} {

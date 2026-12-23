@@ -190,6 +190,7 @@ func (d *detector) multipartSigned(e *mailmsg.RawEntity, outside bool) {
 	}
 
 	s.signed = e.Children[0].Raw
+	s.micalg = e.Params["micalg"]
 	if slices.ContainsFunc(s.signed, func(b byte) bool { return b >= 0x80 }) {
 		s.problem(CodeNot7Bit, "")
 	}

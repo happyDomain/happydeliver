@@ -54,6 +54,28 @@ var truncatedBodyCheck = contentCheck{
 	},
 }
 
+// brokenSignatureCheck reports a content its OpenPGP or S/MIME signature does
+// not match.
+var brokenSignatureCheck = contentCheck{
+	Name:     "broken_signature",
+	Category: reading.CategorySecurity,
+	Reports:  []*reading.Defect{defectBrokenSignature},
+	Run: func(_ context.Context, in *contentInput) ([]reading.Finding, error) {
+		if !in.Results.SignatureBroken {
+			return nil, nil
+		}
+
+		return []reading.Finding{reading.NewFinding(
+			defectBrokenSignature,
+			model.IssueTypeSignatureInvalid,
+			model.IssueSeverityHigh,
+			"",
+			"The content does not match its PGP or S/MIME signature: it was altered after being signed. Mail clients that check signatures show a warning.",
+			"Look for what rewrites the message once it is signed: a relay, antivirus, disclaimer or mailing list, or the export if this is an uploaded file. Sign last, and have the relays leave signed messages untouched",
+		)}, nil
+	},
+}
+
 // missingPlaintextCheck reports a message carrying no plain text part: an
 // HTML message without its alternative, or one carrying no readable text at
 // all.

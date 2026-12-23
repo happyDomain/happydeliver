@@ -27,6 +27,7 @@
 package msgsign
 
 import (
+	"slices"
 	"time"
 
 	"git.happydns.org/happyDeliver/pkg/mailmsg"
@@ -61,6 +62,16 @@ type Status string
 const (
 	// StatusNotChecked: nobody looked.
 	StatusNotChecked Status = "not_checked"
+	// StatusValid: the content is what the signer signed.
+	StatusValid Status = "valid"
+	// StatusInvalid: the content, or the signature, was altered. Nothing else
+	// gets this status: a sender must not be told their message is broken for
+	// something we could not find or do not support.
+	StatusInvalid Status = "invalid"
+	// StatusUnverifiable: something is missing to tell, usually the key.
+	StatusUnverifiable Status = "unverifiable"
+	// StatusUnsupported: the signature is made in a way we cannot check.
+	StatusUnsupported Status = "unsupported"
 )
 
 // Code names something wrong with a signature, for the caller to explain.
@@ -76,6 +87,32 @@ const (
 	// CodeInline: cleartext signatures cover neither the headers of the part
 	// nor the attachments, and many clients show them as text.
 	CodeInline Code = "inline"
+
+	// CodeUnsupported: Detail says what we do not support.
+	CodeUnsupported Code = "unsupported"
+	// CodeNoKey: the key of the signer was not found.
+	CodeNoKey Code = "no_key"
+	// CodeTruncated: the message arrived incomplete.
+	CodeTruncated Code = "truncated"
+	// CodeFile: the file the signature is about is missing, or not as signed.
+	CodeFile Code = "file"
+	// CodeKeyRejected: the key verifies the signature but may not sign.
+	CodeKeyRejected Code = "key_rejected"
+
+	// CodeSignatureExpired: the signer limited its signature in time.
+	CodeSignatureExpired Code = "signature_expired"
+	// CodeKeyExpired: the key or the certificate is past its validity.
+	CodeKeyExpired Code = "key_expired"
+	// CodeKeyRevoked: the signer withdrew the key.
+	CodeKeyRevoked Code = "key_revoked"
+	// CodeWeak: Detail names the weak algorithm or key size.
+	CodeWeak Code = "weak"
+	// CodeUntrusted: no recognised authority stands behind the certificate.
+	CodeUntrusted Code = "untrusted"
+	// CodeUsage: the certificate is not meant for email.
+	CodeUsage Code = "usage"
+	// CodeIdentity: the signer is not the address of the From header.
+	CodeIdentity Code = "identity"
 )
 
 // Problem is one thing wrong with a signature. Detail completes the sentence
@@ -100,9 +137,55 @@ type Signature struct {
 
 	Problems []Problem
 
+	// Signer is who made the signature, nil until its key is found.
+	Signer *Signer
+
+	// KeyID identifies the OpenPGP key that signed, known without the key: its
+	// fingerprint, or its 64-bit ID for older signatures.
+	KeyID string
+
+	// Hash is the digest algorithm, as "SHA-256".
+	Hash string
+
+	// micalg is the digest algorithm the Content-Type header announces.
+	micalg string
+
 	// signed is what the signature covers as it arrived, data the signature
 	// itself with its transfer encoding undone.
 	signed, data []byte
+}
+
+// KeySource is where the key of the signer was found.
+type KeySource string
+
+const (
+	// SourceCertificate: the S/MIME signature carries it.
+	SourceCertificate KeySource = "certificate"
+	// SourceAttached: a part of the message.
+	SourceAttached KeySource = "attached"
+	// SourceAutocrypt: the Autocrypt header of the message.
+	SourceAutocrypt KeySource = "autocrypt"
+)
+
+// Signer is who a key or a certificate says it belongs to.
+type Signer struct {
+	Name string
+	// Addresses are the email addresses the key names.
+	Addresses []string
+	// Fingerprint is that of the primary OpenPGP key, or the SHA-256 of the
+	// certificate, in upper case hexadecimal.
+	Fingerprint string
+	// Algorithm is the kind and size of the key, as "RSA 2048".
+	Algorithm string
+	Source    KeySource
+
+	// Issuer, NotBefore and NotAfter are those of a certificate.
+	Issuer              string
+	NotBefore, NotAfter time.Time
+
+	// Trusted tells whether a recognised authority issued the certificate. Nil
+	// means nobody looked, or that it is an OpenPGP key.
+	Trusted *bool
 }
 
 func (s *Signature) problem(code Code, detail string) {
@@ -125,4 +208,9 @@ type Result struct {
 	// out. Its headers and Raw remain those of the message. It is the message
 	// itself when there was nothing to open.
 	View *mailmsg.Message
+}
+
+// Broken tells whether a signature of the message does not match its content.
+func (r *Result) Broken() bool {
+	return slices.ContainsFunc(r.Signatures, func(s *Signature) bool { return s.Status == StatusInvalid })
 }

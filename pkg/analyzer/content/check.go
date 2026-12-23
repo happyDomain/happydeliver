@@ -92,6 +92,10 @@ var (
 	// for it once.
 	familyLowContrast = &reading.Family{Name: "low_contrast", Cap: 10}
 
+	// familyBrokenSignature answers for a signature the content no longer
+	// matches. The cost is flat: whatever altered the message did so once.
+	familyBrokenSignature = &reading.Family{Name: "broken_signature", Cap: 10, PerItem: 10}
+
 	// familyRspamd answers for what the spam filter of the receiving MTA
 	// observed about the content. It is capped like the others: a filter with
 	// a lot to say informs the reader, it does not decide the grade.

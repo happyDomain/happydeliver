@@ -62,6 +62,8 @@ type ReportGenerator struct {
 	// rspamdScanner asks an rspamd instance about a message this one did not
 	// receive itself. Nil unless an operator configured one, and usable nil.
 	rspamdScanner *rspamd.Scanner
+	// signatureVerifier checks the OpenPGP and S/MIME signatures of the content.
+	signatureVerifier *msgsign.Verifier
 }
 
 // GeneratorOptions is what a ReportGenerator is built from. It is a struct
@@ -114,6 +116,10 @@ type GeneratorOptions struct {
 	// back to. Nil uses the embedded bundle.
 	VMCRoots *x509.CertPool
 
+	// SMIMERoots are the authorities recognized for S/MIME signatures. Nil
+	// leaves the issuers of the certificates unexamined.
+	SMIMERoots *x509.CertPool
+
 	// ReputationChecker scores the sender domain's aggregate reputation. Nil
 	// leaves it out of both the report and the blacklist score.
 	ReputationChecker *reputation.Checker
@@ -144,6 +150,7 @@ func NewReportGenerator(opts GeneratorOptions) *ReportGenerator {
 		headerAnalyzer:     NewHeaderAnalyzer(),
 		reputationChecker:  opts.ReputationChecker,
 		attachmentAnalyzer: attachment.New(attachment.Settings),
+		signatureVerifier:  &msgsign.Verifier{Roots: opts.SMIMERoots},
 	}
 }
 
@@ -281,7 +288,7 @@ func (r *ReportGenerator) AnalyzeEmail(email *mailmsg.Message, opts AnalysisOpti
 func (r *ReportGenerator) readContent(results *AnalysisResults, filter *model.RspamdResult) {
 	// The body and the files are judged as the recipient gets to see them,
 	// once the signature envelopes are opened.
-	results.Signature = msgsign.Detect(results.Email)
+	results.Signature = r.signatureVerifier.Verify(context.Background(), results.Email)
 	readable := results.Signature.View
 
 	// An encrypted body is no empty one: it is left out rather than failed.
@@ -291,6 +298,7 @@ func (r *ReportGenerator) readContent(results *AnalysisResults, filter *model.Rs
 	// It stays nil when no filter annotated the message.
 	if results.Content != nil {
 		results.Content.Rspamd = filter
+		results.Content.SignatureBroken = results.Signature.Broken()
 
 		// Everything the checks read has been observed by now, the filter's
 		// verdict included.

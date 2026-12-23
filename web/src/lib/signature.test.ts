@@ -15,6 +15,22 @@ describe("messageSignatureStatus", () => {
         });
     });
 
+    it("says that the content was altered, whatever else is wrong", () => {
+        const status = messageSignatureStatus({
+            signatures: [{ ...signed.signatures[0], status: "invalid" }],
+        });
+        expect(status).toMatchObject({ label: "Altered content", needsAttention: true });
+    });
+
+    it("calls the message valid only when every signature is", () => {
+        const valid = { ...signed.signatures[0], status: "valid" as const };
+        expect(messageSignatureStatus({ signatures: [valid] }).label).toBe("Valid");
+        expect(
+            messageSignatureStatus({ signatures: [valid, { ...valid, status: "unsupported" }] })
+                .label,
+        ).toBe("Not verified");
+    });
+
     it("asks for attention when there is something to fix", () => {
         const status = messageSignatureStatus({
             signatures: [

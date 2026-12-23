@@ -1,4 +1,10 @@
-import type { Issue, MessageSignature, MessageSignatureAnalysis } from "#lib/api/types.gen.js";
+import type {
+    Issue,
+    MessageSignature,
+    MessageSignatureAnalysis,
+    MessageSigner,
+} from "#lib/api/types.gen.js";
+import type { CheckStatus } from "#lib/components/CheckCard.svelte";
 import { sectionStatus, type SectionStatus } from "#lib/sections.js";
 
 /** The OpenPGP and S/MIME envelope of a message, as its card words it. */
@@ -20,12 +26,46 @@ export function signatureIssues(analysis: MessageSignatureAnalysis): Issue[] {
     return [...(analysis.issues ?? []), ...analysis.signatures.flatMap((s) => s.issues ?? [])];
 }
 
+export const keySourceNames: Record<MessageSigner["key_source"], string> = {
+    certificate: "Certificate in the signature",
+    attached: "Attached to the message",
+    autocrypt: "Autocrypt header of the message",
+};
+
+/** What became of a signature, in the line of its card. */
+export function signatureVerdict(s: MessageSignature): { status: CheckStatus; summary: string } {
+    switch (s.status) {
+        case "valid":
+            return {
+                status: "pass",
+                summary: s.signer?.name
+                    ? `Matches the content, signed as ${s.signer.name}`
+                    : "Matches the content",
+            };
+        case "invalid":
+            return { status: "fail", summary: "The content was altered after being signed" };
+        case "unverifiable":
+            return { status: "neutral", summary: "Could not be verified" };
+        case "unsupported":
+            return { status: "neutral", summary: "Not supported by this report" };
+        case "not_checked":
+            return { status: "neutral", summary: "Found, not verified" };
+    }
+}
+
 /** What the card says before it is opened. */
 export function messageSignatureStatus(analysis: MessageSignatureAnalysis): SectionStatus {
+    const { signatures } = analysis;
+    if (signatures.some((s) => s.status === "invalid")) {
+        return { label: "Altered content", tone: "danger", needsAttention: true };
+    }
     const status = sectionStatus(signatureIssues(analysis));
     if (status.needsAttention) return status;
-    if (analysis.signatures.length === 0) {
+    if (signatures.length === 0) {
         return { label: "Encrypted", tone: "muted", needsAttention: false };
+    }
+    if (signatures.every((s) => s.status === "valid")) {
+        return { label: "Valid", tone: "success", needsAttention: false };
     }
     return { label: "Not verified", tone: "muted", needsAttention: false };
 }

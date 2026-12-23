@@ -66,9 +66,20 @@ func messageSignature(s *msgsign.Signature) model.MessageSignature {
 		signature.File = &s.File
 	}
 
+	if !s.SignedAt.IsZero() {
+		signature.SignedAt = &s.SignedAt
+	}
+	if s.Hash != "" {
+		signature.Hash = &s.Hash
+	}
+	if s.KeyID != "" {
+		signature.KeyId = &s.KeyID
+	}
+	signature.Signer = messageSigner(s.Signer)
+
 	issues := make([]model.Issue, 0, len(s.Problems))
 	for _, p := range s.Problems {
-		issues = append(issues, signatureIssue(p))
+		issues = append(issues, signatureIssue(s, p))
 	}
 	if len(issues) > 0 {
 		signature.Issues = &issues
@@ -77,9 +88,49 @@ func messageSignature(s *msgsign.Signature) model.MessageSignature {
 	return signature
 }
 
+func messageSigner(s *msgsign.Signer) *model.MessageSigner {
+	if s == nil {
+		return nil
+	}
+	signer := &model.MessageSigner{
+		Addresses:   s.Addresses,
+		Fingerprint: s.Fingerprint,
+		Algorithm:   s.Algorithm,
+		KeySource:   model.MessageSignerKeySource(s.Source),
+		Trusted:     s.Trusted,
+	}
+	if signer.Addresses == nil {
+		signer.Addresses = []string{}
+	}
+	if s.Name != "" {
+		signer.Name = &s.Name
+	}
+	if s.Issuer != "" {
+		signer.Issuer = &s.Issuer
+	}
+	if !s.NotAfter.IsZero() {
+		signer.NotBefore, signer.NotAfter = &s.NotBefore, &s.NotAfter
+	}
+
+	return signer
+}
+
 // signatureIssue words one problem of a signature. None of them costs points:
 // they are about the readers who check signatures, not about deliverability.
-func signatureIssue(p msgsign.Problem) model.Issue {
+// An altered content does, and is reported by the content checks.
+func signatureIssue(s *msgsign.Signature, p msgsign.Problem) model.Issue {
+	credential := "key"
+	if s.Format == msgsign.SMIME {
+		credential = "certificate"
+	}
+	// because appends what is known of the reason to a sentence.
+	because := func(sentence string) string {
+		if p.Detail == "" {
+			return sentence + "."
+		}
+		return sentence + ": " + p.Detail + "."
+	}
+
 	switch p.Code {
 	case msgsign.CodeNot7Bit:
 		return newIssue(model.IssueTypeSignatureNot7bit, model.IssueSeverityMedium, "",
@@ -93,6 +144,57 @@ func signatureIssue(p msgsign.Problem) model.Issue {
 		return newIssue(model.IssueTypeSignatureInline, model.IssueSeverityLow, "",
 			"The signature is written inside the text (inline PGP). It covers neither the attachments nor an HTML version, and most clients show it as plain text.",
 			"Have your mail client sign with PGP/MIME instead.")
+	case msgsign.CodeUnsupported:
+		return newIssue(model.IssueTypeSignatureUnsupported, model.IssueSeverityInfo, "",
+			because("This report cannot check this kind of signature, which does not mean that it is wrong"), "")
+	case msgsign.CodeNoKey:
+		if s.Format == msgsign.SMIME {
+			return newIssue(model.IssueTypeSignatureKeyMissing, model.IssueSeverityMedium, "",
+				"The signature does not carry the certificate of its signer, so a recipient who never received it cannot verify the message.",
+				"Have your mail client include your certificate in the messages it signs.")
+		}
+		return newIssue(model.IssueTypeSignatureKeyMissing, model.IssueSeverityLow, "",
+			"The message does not carry the public key of its signer, so a recipient who does not already have it cannot verify the signature.",
+			"Attach your public key to the messages you sign, or have your mail client add an Autocrypt header.")
+	case msgsign.CodeTruncated:
+		return newIssue(model.IssueTypeSignatureUnverifiable, model.IssueSeverityInfo, "",
+			"The message arrived incomplete, so its signature cannot be judged.", "")
+	case msgsign.CodeFile:
+		return newIssue(model.IssueTypeSignatureUnverifiable, model.IssueSeverityLow, "",
+			because("The signature of the attached file could not be verified"),
+			"Attach the file exactly as it was signed, next to a signature bearing its name. A text file may be re-encoded when it is sent: signing the whole message with PGP/MIME avoids that.")
+	case msgsign.CodeKeyRejected:
+		return newIssue(model.IssueTypeSignatureUnverifiable, model.IssueSeverityMedium, "",
+			because("The key matches the signature but was not allowed to make it"),
+			"Sign with a key, or a subkey, meant for signing.")
+	case msgsign.CodeSignatureExpired:
+		return newIssue(model.IssueTypeSignatureExpired, model.IssueSeverityLow, "",
+			"The signature was made for a limited time, which is over.",
+			"Do not set an expiration date on the signature of a message.")
+	case msgsign.CodeKeyExpired:
+		return newIssue(model.IssueTypeSignatureKeyExpired, model.IssueSeverityMedium, "",
+			because(fmt.Sprintf("The %s of the signer is out of its validity period", credential)),
+			fmt.Sprintf("Renew your %s, and send the new version to your recipients.", credential))
+	case msgsign.CodeKeyRevoked:
+		return newIssue(model.IssueTypeSignatureKeyRevoked, model.IssueSeverityHigh, "",
+			"The key of the signer was revoked: mail clients warn that the signature is not to be trusted.",
+			"Sign with your current key, and remove the revoked one from your mail client.")
+	case msgsign.CodeWeak:
+		return newIssue(model.IssueTypeSignatureWeak, model.IssueSeverityMedium, "",
+			fmt.Sprintf("The signature relies on %s, which is no longer considered safe: some clients refuse it.", p.Detail),
+			"Sign with SHA-256 or better, and a key of the elliptic curve kind or an RSA one of at least 2048 bits.")
+	case msgsign.CodeUntrusted:
+		return newIssue(model.IssueTypeSignatureUntrusted, model.IssueSeverityMedium, "",
+			because("Nothing links the certificate to an authority that mail clients trust"),
+			"Use a certificate issued by an authority recognized for email, and have your mail client send the intermediate certificates along with it.")
+	case msgsign.CodeUsage:
+		return newIssue(model.IssueTypeSignatureWrongUsage, model.IssueSeverityMedium, "",
+			"The certificate was not issued for email protection: mail clients refuse the signatures made with it.",
+			"Sign with an S/MIME certificate, not with one meant for a server or for another purpose.")
+	case msgsign.CodeIdentity:
+		return newIssue(model.IssueTypeSignatureIdentityMismatch, model.IssueSeverityMedium, "",
+			because(fmt.Sprintf("The %s of the signer does not name the From address", credential)),
+			fmt.Sprintf("Sign with a %s that names the address you write from.", credential))
 	default:
 		return newIssue(model.IssueTypeSignatureMalformed, model.IssueSeverityMedium, "",
 			fmt.Sprintf("Mail clients may not recognize the signature: %s.", p.Detail),
