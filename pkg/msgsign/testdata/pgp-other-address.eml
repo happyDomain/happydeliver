@@ -1,0 +1,50 @@
+From: Alice <alice@example.com>
+To: test@example.net
+Subject: Signed message
+Date: Tue, 01 Dec 2026 10:00:00 +0000
+Message-ID: <signed@example.com>
+MIME-Version: 1.0
+Autocrypt: addr=alice@example.com; keydata=
+ mQENBGssHdgBCACuiCeBu6xgJE6H6LRAq4Gnia4MsfSZaORo8pgti9uR6ZWWC7HuW0UdyORT
+ 6ZY4rI5nD7v0SdsazIE+BrtlCcBcXLpNvmZXgpLY+IyF9M+fmBnOjZEW54uy1/hE/u8SIyri
+ h2hhA/prbbgHnsI5cZL010CB6uxI/y7rXK1HbB5mLDDVfJWH7HmQ0iD7vCxAZ4eL+8M2/uQA
+ /pX5Nmy0649zwDc8aODppfkP1eP9tu+OYaXO6y1Xd1prpf9X7SCXurCWBbo9BqiUCCpBMNiS
+ 5S2/sfnel3xAFK2CwXxRmdYYGGmm6f4xkewqn0tY4ETjy4UoA9P0jqr5Zyl7nKi6fHFDABEB
+ AAG0HU1hbGxvcnkgPG1hbGxvcnlAZXhhbXBsZS5vcmc+iQFtBBMBCABXFiEE3l34rrIF5Mnj
+ vEIFV9ypPHFvIwEFAmssHdgbFIAAAAAABAAObWFudTIsMi41KzEuMTIsMiwyAhsDBQsJCAcC
+ AiICBhUKCQgLAgQWAgMBAh4HAheAAAoJEFfcqTxxbyMBFN8IAJw/kAYiPOwWPSk50DZuZAjK
+ kPELPMaYZyPtEkYWYUMvPrtWZDVc5+YjrYzqza6jQis5f0kd6ikLRfDslBF7fWCKlSln2FIU
+ DOFsxKVmcHJbAd5BUJXGCvxjYChQn5mw5udKs4kgfNGGbfiHgPK+sKFebBpQSf5IbaNpbk8X
+ 28w3qDnbw7rkx4HaONqE/eI8gs/trbhNuVxpGrWtJsTKHHcw023ooapq4EcVkpp3v2ycsbTZ
+ vvXEt5oy0u4PRPm2An5Gwo4g68OB4Ye8zTQZLShfEn0EQQnGKbP7aFkNGkmb0p/lyuQNGgu1
+ qrI5Ah2L9iJsJfjt01pPDSURt1nbjwc=
+Content-Type: multipart/signed; micalg=pgp-sha512;
+ protocol="application/pgp-signature"; boundary=sig
+
+--sig
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Hello,
+
+This message is signed: h=C3=A9.
+-- 
+Alice
+
+--sig
+Content-Type: application/pgp-signature; name="signature.asc"
+Content-Disposition: attachment; filename="signature.asc"
+
+-----BEGIN PGP SIGNATURE-----
+
+iQFPBAABCgA5FiEE3l34rrIF5MnjvEIFV9ypPHFvIwEFAmssHdgbFIAAAAAABAAO
+bWFudTIsMi41KzEuMTIsMiwyAAoJEFfcqTxxbyMBMi0IAIFbsqK+uflis4WlsS/Y
+06tvJkEJ7fwxiYMsnI65q/vei1UFLUuxqiCMLwn6nd7hPpp3OaT3cclDGDEJxRZd
+P8kBf2++/laywx+uvh3kppzdEggTWhOdnsQUdCjK9feS0dSmDWeEe7Tt+hWlSEgR
+r7djYhANKOxX2ffMgqUTzKjZW2mQSXvORfs73hcWZ6P8XppUnTdRH1WyAJBjvTTi
+NJ4XJRw0OI19MPp0n0IYOimyjhIJCtlMcRJv1LNLeAJuRFY7w4GTHvJrzIEzaaw9
+MkqB+H9rHSeW9w+QeH4AcyyXaVrTVpWDbkibPzU+m/TwhaRkrCMzrN18jNy3z5so
+sTs=
+=oBKS
+-----END PGP SIGNATURE-----
+--sig--

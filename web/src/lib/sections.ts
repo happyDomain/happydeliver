@@ -85,7 +85,7 @@ export function sectionSummaries(report: Report): SectionSummary[] {
             anchor: "content-details",
             grade: s?.content_grade,
             score: s?.content_score,
-            unavailable: false,
+            unavailable: report.message_signature?.content_unreadable ?? false,
         },
     ];
 

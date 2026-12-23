@@ -1,0 +1,20 @@
+From: Alice <alice@example.com>
+To: test@example.net
+Subject: Signed message
+Date: Tue, 01 Dec 2026 10:00:00 +0000
+Message-ID: <signed@example.com>
+MIME-Version: 1.0
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name="smime.p7m"
+
+MIICNQYJKoZIhvcNAQcDoIICJjCCAiICAQAxggFLMIIBRwIBADAvMBcxFTATBgNVBAMMDFRlc3Qg
+TWFpbCBDQQIUWeLiEjtreN1hTmAc14CYhpPcK2wwDQYJKoZIhvcNAQEBBQAEggEAU/0g52ZGJa6P
+mNivaJ93mF2R7U5mhJgmbe/0JQ/59/LqFwzOrbQFdaKeWVid7/hzTUImJMuotlm9kAUDQyyQQItd
+SGjeEsM84377RDi/kB3+gUVAXR4n0CGnuzhbbAbwsMKMLtZ5qFAvmKZ9xAb5yYuQ3mmac710cDHS
+7/+N+2xpboQfCpKyJKyJhM6xFBcT8D+1jEHjZzRur3wAlBJDNkwp3HDBEP4op26ylOt1v1dKLrMa
+eN73X3eaZtrphF2LGdxVOby+Qkhhuqvi72QgjxguQ2N/kEX0dDU/OoMlEfHchVcq5J/QqqiUdNxT
+M0XbIQDsTaJpHLxmzynTSHb7mTCBzQYJKoZIhvcNAQcBMB0GCWCGSAFlAwQBKgQQFejxXvIU34Dp
+hf6TO1aqLICBoMHWsfxnK3RiHa2fM+9XmPTh7OXluzjL5lD6FdFX84zIZRxEfplwccL9BwiG1dRR
+4SC9yA6LilxScHxP0yZfkkWrZLLGMUIz7+dxeClcdMA3VYjAivvuWS4AG3O/bYh8QX/s73am0jCL
+HgtSRvC1w7BuYSja2LoAvsAer7p+8VgBZfGd8TumGlbf8ZBilWOuzVc+unM22revhlwYA88ENaw=

@@ -74,7 +74,7 @@ func Summaries(r *model.Report) []Summary {
 		{Key: Blacklist, Label: "Blacklists", Grade: string(s.BlacklistGrade), Score: s.BlacklistScore, Unavailable: hasNoBlacklistResults(r)},
 		{Key: Headers, Label: "Headers", Grade: string(s.HeaderGrade), Score: s.HeaderScore},
 		{Key: Spam, Label: "Spam filters", Grade: string(s.SpamGrade), Score: s.SpamScore, Unavailable: hasNoSpamResults(r)},
-		{Key: Content, Label: "Content", Grade: string(s.ContentGrade), Score: s.ContentScore},
+		{Key: Content, Label: "Content", Grade: string(s.ContentGrade), Score: s.ContentScore, Unavailable: hasUnreadableContent(r)},
 	}
 
 	if s.AttachmentsGrade != "" {
@@ -113,6 +113,12 @@ func hasNoSpamResults(r *model.Report) bool {
 		}
 	}
 	return true
+}
+
+// hasUnreadableContent reports whether the body is encrypted, which leaves it
+// unjudged.
+func hasUnreadableContent(r *model.Report) bool {
+	return r.MessageSignature != nil && r.MessageSignature.ContentUnreadable != nil && *r.MessageSignature.ContentUnreadable
 }
 
 // flatten gathers the issues of every check of a section.

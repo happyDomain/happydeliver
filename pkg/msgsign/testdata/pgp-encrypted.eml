@@ -1,0 +1,28 @@
+From: Alice <alice@example.com>
+To: test@example.net
+Subject: Signed message
+Date: Tue, 01 Dec 2026 10:00:00 +0000
+Message-ID: <signed@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/encrypted; protocol="application/pgp-encrypted"; boundary=enc
+
+--enc
+Content-Type: application/pgp-encrypted
+
+Version: 1
+
+--enc
+Content-Type: application/octet-stream; name="encrypted.asc"
+
+-----BEGIN PGP MESSAGE-----
+
+hF4DnWwDGIqPsicSAQdAxG9oQRH5MRtIpZWdA9kYl41kwC+X6NIrlferjDg7hHEw
+NQi6g9wOlISx24KVOBvOTdGZ05IrZU/aNzp2ExDmSOT0CQshVwr1ZPL7VzUNjbfc
+1MAHAQkCEJZuR3Um9tu1CUowhKka8scRwmpTK3uhOw4tQSwbfpnjNWSfLTXZ4zgX
+yR/duGESNZDb0P5Bp/s/3QULN2c+C7pIxRWhE+gTVYTQt+rO3yETroql8PSmdUt9
+gkUvdzIEDITbJxtA0EJO0bUr1cRbbwFSBhMwxUjlgd3AXYWgDbTcuCly5KanIMPL
+RustYTFc+xMPnzgAmUNw/fnrSK1PL993tB3xsnKh5T8+j1bKhMhRVlnIEHBFv98z
+VA+SG9mdAKyKbg==
+=M7l5
+-----END PGP MESSAGE-----
+--enc--

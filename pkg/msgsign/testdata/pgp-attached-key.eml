@@ -1,0 +1,62 @@
+From: Alice <alice@example.com>
+To: test@example.net
+Subject: Signed message
+Date: Tue, 01 Dec 2026 10:00:00 +0000
+Message-ID: <signed@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/signed; micalg=pgp-sha512;
+ protocol="application/pgp-signature"; boundary=sig
+
+--sig
+Content-Type: multipart/mixed; boundary=mix
+
+--mix
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Hello,
+
+This message is signed: h=C3=A9.
+-- 
+Alice
+
+--mix
+Content-Type: application/pgp-keys; name="key.asc"
+
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mQENBGssHdcBCAC8+X78pyNMOAOEyc09DqumtNDxkvqTlLwN6es5FGLVs9MIr2nB
+Ay7RuvcPEXehCtCDrtRp2R5pVZBBPOac7IqhaXNyg4VqGoYy0SMCjYHWczToot6L
+ri3mCRkX+hJXU1UB2A2y11oJ4BzJvkj56yKUzklsS5jnidZ9FM+8yW05nV0YtcKf
+F+azEd2lzH0HzCNzIHju37HYutAUcVLgCNly5tBE7r8Yimb2WjyfbkNAeMwpq1xg
+Uqge9/FYD/kv60zcy103wtA1vY5sHN7jRNeYye+Wjf4QZhYQ41WdRULg84A1ipGu
+FJqsZuDuva2Nym+E7p7TqXlw/xEghr5MjjZbABEBAAG0GUFsaWNlIDxhbGljZUBl
+eGFtcGxlLmNvbT6JAW0EEwEIAFcWIQQot+czx74wf6sRFJkuHEr1U245tgUCaywd
+1xsUgAAAAAAEAA5tYW51MiwyLjUrMS4xMiwyLDICGwMFCwkIBwICIgIGFQoJCAsC
+BBYCAwECHgcCF4AACgkQLhxK9VNuObY06gf+IGgACtx6FjU4VxrYtEkBXKo+QfzJ
+PyY0pLTrXRRBINEoLniSgvVPASViu3jkSNjxOpb5qbsnE3EcMzkB1fQTQg1O7aDp
+c1tTXBbNm8WfwNnWv6oUFLrXgBAsu7DurmQjG180mOQfZpr7NqB/dzMOjjAtyVlr
+RnPXaf2angEp3vlCh37qTrzrSL/2QYM489NYVUev6WXVzmzijJb9BM/6BqugmdMl
+v/HlXTkvAKzBPFjIdN297RvcwaxxQ1mGSJeKTf/+XLrl1ub7msLn3Yfzq2QIvAiS
+yRcOGySDHhN25ygtRZ1qFS07UrJG8APsV403KYEf55wB3ZSubAeF9/OB/Q==
+=+pif
+-----END PGP PUBLIC KEY BLOCK-----
+--mix--
+
+--sig
+Content-Type: application/pgp-signature; name="signature.asc"
+Content-Disposition: attachment; filename="signature.asc"
+
+-----BEGIN PGP SIGNATURE-----
+
+iQFPBAABCgA5FiEEKLfnM8e+MH+rERSZLhxK9VNuObYFAmssHdgbFIAAAAAABAAO
+bWFudTIsMi41KzEuMTIsMiwyAAoJEC4cSvVTbjm2HAIH/2ItTHv1mxbRdW2Ei0z3
+M64Glo+zAQJX4iracwaBYdXfqiU0SanHK8p7IxJL8JnYeE7NVRlb6su6/G3YkJQR
+sxMKu+9lbyq/4BItP8IbDq21jndXiNmrJ/Qv1i4Io3fJ1eZQHCIAQwUgbk2C5kue
+Vwrl9S1FUHzpmXHed+gKpAMslXBwgRu2CDfPJC9or+1aS/q5WCksG42WbNVeKDr4
+mENHCBFR9XEQAVblkhJrEvXgEqNEzgCwWch7T/kBgPnPuY7jlQHkmsZfUQdfmF5p
+7uOO2vUbXH14F+B2Z/Ef7A+zS9zxC9zh2zZEytrnKnwNjjYWZOlc6IF5vo8Gfmrj
+RlU=
+=LXM7
+-----END PGP SIGNATURE-----
+--sig--

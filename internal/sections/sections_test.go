@@ -261,3 +261,13 @@ func TestSummaries(t *testing.T) {
 		t.Errorf("attachments graded: %+v", got)
 	}
 }
+
+// An encrypted body is not judged: the section says so rather than failing.
+func TestUnreadableContent(t *testing.T) {
+	r := report(t)
+	r.Summary.ContentScore, r.Summary.ContentGrade = 0, ""
+	r.MessageSignature = &model.MessageSignatureAnalysis{ContentUnreadable: utils.PtrTo(true)}
+	if got := Statuses(r)[Content]; got.Label != "Not checked" || got.Tone != ToneMuted {
+		t.Errorf("got %+v", got)
+	}
+}

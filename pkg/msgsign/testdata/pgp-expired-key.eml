@@ -1,0 +1,50 @@
+From: Old <old@example.com>
+To: test@example.net
+Subject: Signed message
+Date: Tue, 01 Dec 2026 10:00:00 +0000
+Message-ID: <signed@example.com>
+MIME-Version: 1.0
+Autocrypt: addr=old@example.com; keydata=
+ mQENBF4L4QABCAC5ikTSp2OghOj6OyVBVz+cvybPSnZCcszcaxc48+h8oOUXm1VlVcxMoVs9
+ rPQBbDv0XrShVMYp9HLYfgkAwCjztP25hzRwkWGDXYnBZCzNN8X/EMD+E5QenV0STLQBPi6W
+ GuvESr3BQIgT97yynm/dF80PMpYNmr+tAoONwGGLrYbJKk02/X8iRNBF7vmbs3iy/z0uFXai
+ uh7pTvljwI0MH5fBrvogZhDEimjLvCiySVg8SkghKd3R/hb0pgnGVLZQseNxuj3Wl/vS6A+l
+ MVBlBv6Rs1edWrqPffsF0gtWppqfPVV1ZmMVe3niDIl3ObedLdQu/uyrgZPpUfV00/3XABEB
+ AAG0FU9sZCA8b2xkQGV4YW1wbGUuY29tPokBcwQTAQgAXRYhBCNvdOg9Xwcu1xFIcGLUHVM+
+ cKahBQJeC+EAGxSAAAAAAAQADm1hbnUyLDIuNSsxLjEyLDIsMgIbAwUJAeEzgAULCQgHAgIi
+ AgYVCgkICwIEFgIDAQIeBwIXgAAKCRBi1B1TPnCmoakbCACc3rzywqNjr3BQt2Kz0ASpJY0R
+ rndHhA2b2wCXKPLiuRHnmwPsFcezNSI6k94XCwBpsEqRMd731BwGEXfpzqrIuPW+u4EYfCYz
+ /doSe0/ZdeTbikAQgbZ4MzwTyn3fyPeAdYpOryrZm0RbDF2QAEUAphQeoxs2uUNHYZeoUK3D
+ RKnmL1i2+Ie/kIoWSuMc9cAV8dPhRfRPXlly6EOBj2oDOU5wLdRduVDfQ6EZbjbQrY0nOzZR
+ JR6IkC+grQSE6LFoeFYx1axDQ/4Zg7Oju0U+w4jJOfLNzJskgbzccyd/U9FfcGadpKw5X68+
+ x70BWBNRpN7njdj+dlDRBwGaq8hM
+Content-Type: multipart/signed; micalg=pgp-sha512;
+ protocol="application/pgp-signature"; boundary=sig
+
+--sig
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Hello,
+
+This message is signed: h=C3=A9.
+-- 
+Alice
+
+--sig
+Content-Type: application/pgp-signature; name="signature.asc"
+Content-Disposition: attachment; filename="signature.asc"
+
+-----BEGIN PGP SIGNATURE-----
+
+iQFgBAABCgBKFiEEI2906D1fBy7XEUhwYtQdUz5wpqEFAl7URQAbFIAAAAAABAAO
+bWFudTIsMi41KzEuMTIsMiwyEBxvbGRAZXhhbXBsZS5jb20ACgkQYtQdUz5wpqH9
+ZggAkmQL+Vsf1LKo5Hu6ap045nNC3Js4GM3U1/x9Ut/fBvP8/rBwSnD+EoxX5M8l
+3p5RV2cT+1FJHaFCdx1NFAThnpLqpD91hMbO1x4LTg1LOcRAJuKWYFf9PBvn2txD
+ljaDlfkDcmw51NLdWJEVVhKfIUf1nJnZeFglFZWkcGTl2ipxb1Sw/DPMGX++NZze
+e29u87ynwaRpodHm3VqXfIFhAktPmfSVg68M9Xj09ZIao5AsB9s2BLpC1TCVX3PE
+AqaqiCQ58K94YkZ9N57EsH4VqLIxdNC5jzbTmwpW9L2sY8veAIAnt/3jcUufUy6F
+d1Z8La5r5eYXIZH+8hG4DUrArg==
+=MaFr
+-----END PGP SIGNATURE-----
+--sig--

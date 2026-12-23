@@ -1,0 +1,56 @@
+From: Revoked <revoked@example.com>
+To: test@example.net
+Subject: Signed message
+Date: Tue, 01 Dec 2026 10:00:00 +0000
+Message-ID: <signed@example.com>
+MIME-Version: 1.0
+Autocrypt: addr=revoked@example.com; keydata=
+ mQENBGssHdgBCADODl9CEPsvcOVodU+w87KxX2v0wxqxC86WaZiO92qjDOS9EeiX5BFUu74m
+ M7qrxX+o7S6+RUIpS6i40yau5IXyyhur6fq/Xrv/5Axi7PFPXJc3vmn69aK1YLmQpqfZyhQQ
+ YTnEv/QglWByNuOr1aT4xSxupIzD82M/L5u95Ey56NjWdA7Et/XoIGQuzrEXJuP37bvhSaaT
+ ZHro2F3Rth4H9ezr9a387oOF4xMGAHEe3id6c/yuYZQ3w2bM6SISyX10ramODMpQ+9O5iITl
+ KBrbJPk+1smh901Pk+boF/3jiOo+UfrOxL47oL6rgI5iHcxZWM50Xw3RfsjHCFd5Q3BtABEB
+ AAGJAU0EIAEIADcWIQQJMiXb5M7/G9E+uHyF/pYkCgLDdgUCaywd2BYjBAkyJdvkzv8b0T64
+ fIX+liQKAsN2Ah0AAAoJEIX+liQKAsN2QikIAMPke6nxzUf4GfpR94bGWVNfS2wdyZt9oBYY
+ 86T6eb41z/a4adoe5uOCerCjmq3YvvADlw/3vwtLmwLW0zqOopF/KoQyW4WjkCrFH0iflwEe
+ C9fZFoWhCJzILjsskhxtA9/7b2+HIDDJCMqWV3VXhMcRD9nkAYz53KV6ed3tru2S5rGmNPJe
+ OXlZZPjWvMptO4DxrWmUXBROFqO/mrMzj//XXGA7L3VtqC/BDOFqLsbe4V4kmi6g1JcjdKbs
+ iZeaKflfEyZ0SRAdru0WK41zBWOmGGC1BpLjfPGt86ald9BeQUyDil931oYyEFP7cEooilNr
+ Q30us1QTurGhlggVvj20HVJldm9rZWQgPHJldm9rZWRAZXhhbXBsZS5jb20+iQFtBBMBCABX
+ FiEECTIl2+TO/xvRPrh8hf6WJAoCw3YFAmssHdgbFIAAAAAABAAObWFudTIsMi41KzEuMTIs
+ MiwyAhsDBQsJCAcCAiICBhUKCQgLAgQWAgMBAh4HAheAAAoJEIX+liQKAsN2PS4H/jyd80TV
+ Jl0saUblVykG1yHaLxoBf0xeDdkBoelBJjghhnOlJd5vAH4FCXxDN2XQpMGfm5FdZwb320ng
+ v6snXykr/dqiPxRyYkb/nEMvhPj/fqp03i50unBfiGZx4K94ueB3p52iCa/WIs3ICj1VRGCY
+ c4FnyPCWHzCoCapob+fhXMn2onio85W3/ElAiBKYvUNwICTq1bcyo+ptI+fcSlpYIcBhKG3j
+ mXrKaBxQhQBIrBAJWuCnpaNOpa0NJIPiw9EsmrHj6d/rM0VEV9PvQGGB2M51LbOWPzPxTBEK
+ D0JpTQsdqqfVrtula9rLfVyIpc5GTaqe4Z1voz31vcafYgs=
+Content-Type: multipart/signed; micalg=pgp-sha512;
+ protocol="application/pgp-signature"; boundary=sig
+
+--sig
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Hello,
+
+This message is signed: h=C3=A9.
+-- 
+Alice
+
+--sig
+Content-Type: application/pgp-signature; name="signature.asc"
+Content-Disposition: attachment; filename="signature.asc"
+
+-----BEGIN PGP SIGNATURE-----
+
+iQFPBAABCgA5FiEECTIl2+TO/xvRPrh8hf6WJAoCw3YFAmssHdgbFIAAAAAABAAO
+bWFudTIsMi41KzEuMTIsMiwyAAoJEIX+liQKAsN2DQkH/3OUYhdiO5Yf0VgFecVK
+7iEJTzzVKQZDkqEXTnVXctZAINCRiJXeIJKN0lmTT4fMKwLKFUR+yulCTOH3BzZl
+0s89eMTj4boPO/3uOmPjuN3icYRKuxc5W44ous2tjmLEQSH7xFC+lpuuf2DTqEfE
+W2GzXdS9hkMilCOC8R9jeQWITmJAuG/68dPD4mqPnLIZgl10lqbgPMC/Rvo7dkjF
+enVnHe+kJUFFjwX0WsBjoaR7fksSETFdUEteaemW3LDtQbnKd5sTnH+JXFvUnbmF
+Xlx/h6kMmgXBtxQMBq5ihdVz2D35iiMBCwbugilABD3LrvPOEIo9KRjmvnXWt4P6
+p8o=
+=dMIg
+-----END PGP SIGNATURE-----
+--sig--

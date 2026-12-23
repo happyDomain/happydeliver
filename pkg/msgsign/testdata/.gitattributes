@@ -1,0 +1,3 @@
+# Signatures cover the line endings: these must be stored as they are.
+*.eml -text
+*.pgp -text

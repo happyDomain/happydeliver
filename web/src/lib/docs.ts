@@ -86,6 +86,13 @@ export const docs = {
     listUnsubscribe: rfc(2369, "List-Unsubscribe and other list header fields"),
     oneClickUnsubscribe: rfc(8058, "One-click unsubscribe (List-Unsubscribe-Post)"),
 
+    // Content signatures
+    pgpMime: rfc(3156, "MIME Security with OpenPGP"),
+    pgpMimeSigned: rfc(3156, "OpenPGP signed data", "5"),
+    openpgp: rfc(9580, "OpenPGP"),
+    smime: rfc(8551, "S/MIME 4.0 Message Specification"),
+    multipartSigned: rfc(1847, "Security Multiparts for MIME"),
+
     // Receivers' published requirements
     googleSenders: {
         label: "Gmail",
@@ -190,6 +197,9 @@ export function headerDocLinks(header: string): DocLink[] {
  * the advice the analysis wrote is the better guide.
  */
 const issueDocs: Partial<Record<string, DocLink[]>> = {
+    signature_malformed: [docs.multipartSigned],
+    signature_not_7bit: [docs.multipartSigned],
+    signature_inline: [docs.pgpMimeSigned],
     missing_alt: [docs.wcagAltText],
     low_contrast: [docs.wcagContrast],
     text_html_mismatch: [docs.multipartAlternative],

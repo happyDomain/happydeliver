@@ -501,6 +501,14 @@
                 link: "#spam-details",
             });
             segments.push({ text: " and needs review" });
+        } else if (report.message_signature?.content_unreadable) {
+            segments.push({ text: "Content is " });
+            segments.push({
+                text: "encrypted",
+                highlight: { bold: true },
+                link: "#signature-details",
+            });
+            segments.push({ text: " and could not be analyzed" });
         } else if (contentScore < 50) {
             segments.push({ text: "Content quality " });
             segments.push({

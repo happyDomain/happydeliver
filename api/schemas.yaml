@@ -146,6 +146,8 @@ components:
           $ref: '#/components/schemas/ContentAnalysis'
         attachment_analysis:
           $ref: '#/components/schemas/AttachmentAnalysis'
+        message_signature:
+          $ref: '#/components/schemas/MessageSignatureAnalysis'
         header_analysis:
           $ref: '#/components/schemas/HeaderAnalysis'
         raw_headers:
@@ -267,7 +269,7 @@ components:
         content_grade:
           type: string
           enum: [A+, A, B, C, D, E, F]
-          description: Letter grade representation of the score (A+ is best, F is worst)
+          description: Letter grade representation of the score (A+ is best, F is worst). Empty when the content is encrypted and could not be read.
           example: "A"
         attachments_score:
           type: integer
@@ -422,6 +424,13 @@ components:
             - scan_error
             - scan_skipped
 
+            # Read off the OpenPGP and S/MIME envelope of the content
+            - signature_malformed
+            - signature_not_7bit
+            - signature_partial
+            - signature_inline
+            - message_encrypted
+
             # Read off the headers
             - missing_header
             - invalid_message_id
@@ -571,7 +580,9 @@ components:
             What the report files the finding under. The values from
             broken_html to sender_domain_mismatch are read off the body of the
             message, those from malware_detected to scan_skipped off what it
-            carries alongside, those from missing_header to
+            carries alongside, those from signature_malformed to
+            message_encrypted off the OpenPGP and S/MIME envelope of its
+            content, those from missing_header to
             dkim_misaligned off its headers, those from spf_missing
             to domain_young off the DNS records of its sender and what is
             known of its domains, those from auth_unavailable to
@@ -658,6 +669,70 @@ components:
         which third parties an instance asks is the instance's business and not
         something a reader of a report has to have been told in advance.
       example: "rspamd"
+
+    MessageSignatureAnalysis:
+      type: object
+      description: >-
+        The OpenPGP and S/MIME signatures and encryption of the content of the
+        message, not to be confused with DKIM, which its servers sign with.
+        Absent when the content is neither signed nor encrypted.
+      required:
+        - signatures
+      properties:
+        signatures:
+          type: array
+          items:
+            $ref: '#/components/schemas/MessageSignature'
+          description: Every signature found, the outermost first.
+        encryption:
+          $ref: '#/components/schemas/MessageSignatureFormat'
+          description: The standard the content is encrypted with, absent when it is not.
+        content_unreadable:
+          type: boolean
+          description: >-
+            Whether nothing of the body could be read, which leaves the message
+            without content analysis nor content grade.
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/Issue'
+          description: About the envelope as a whole rather than one signature.
+
+    MessageSignatureFormat:
+      type: string
+      enum: [pgp, smime]
+      description: "The standard followed: OpenPGP or S/MIME."
+
+    MessageSignature:
+      type: object
+      required:
+        - format
+        - structure
+        - status
+      properties:
+        format:
+          $ref: '#/components/schemas/MessageSignatureFormat'
+        structure:
+          type: string
+          enum: [multipart_signed, opaque, inline, attached_file]
+          description: >-
+            How the signature is attached to what it signs. multipart_signed:
+            as a part of its own, the content staying readable by any client;
+            opaque: S/MIME wrapping the content; inline: OpenPGP armor around
+            the text of a part; attached_file: OpenPGP signature of one
+            attached file rather than of the message.
+        status:
+          type: string
+          enum: [not_checked]
+          description: "What the signature is worth. not_checked: it was found, but not verified."
+        file:
+          type: string
+          description: The attached file the signature is about, when structure is attached_file.
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/Issue'
+          description: What to change about this signature.
 
     AttachmentAnalysis:
       type: object

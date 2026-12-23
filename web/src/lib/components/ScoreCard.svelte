@@ -77,6 +77,9 @@
     // nothing to grade either.
     let spamUnavailable = $derived(hasNoSpamResults(spamFilters));
 
+    // An encrypted body could not be read: the card explaining it stands in for the content's.
+    let contentUnreadable = $derived(summary !== undefined && !summary.content_grade);
+
     // No IP could be extracted from the message to check against DNS blacklists.
     let blacklistUnavailable = $derived(hasNoBlacklistResults(blacklists));
 
@@ -126,11 +129,13 @@
                           tooltipTitle: noSpamResultsTitle(),
                       },
                       {
-                          href: "#content-details",
+                          href: contentUnreadable ? "#signature-details" : "#content-details",
                           label: "Content",
                           status: statuses.content,
                           grade: summary.content_grade,
                           score: summary.content_score,
+                          unavailable: contentUnreadable,
+                          tooltipTitle: "The content is encrypted: it could not be analyzed",
                       },
                       ...(summary.attachments_grade
                           ? [

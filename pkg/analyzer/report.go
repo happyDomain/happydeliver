@@ -36,6 +36,7 @@ import (
 	"git.happydns.org/happyDeliver/pkg/analyzer/content"
 	"git.happydns.org/happyDeliver/pkg/grade"
 	"git.happydns.org/happyDeliver/pkg/mailmsg"
+	"git.happydns.org/happyDeliver/pkg/msgsign"
 )
 
 // ReportGenerator generates comprehensive deliverability reports
@@ -192,6 +193,8 @@ type AnalysisResults struct {
 	Rspamd               *model.RspamdResult
 	UpstreamSpamVerdicts []*UpstreamSpamVerdict
 	Attachments          *attachment.Results
+	// Signature is what the OpenPGP and S/MIME envelope of the content holds.
+	Signature *msgsign.Result
 
 	// AttachmentReadings is what the attachment checks made of the above, one
 	// per attachment and in their order, and what the spam filter said of the
@@ -267,7 +270,24 @@ func (r *ReportGenerator) AnalyzeEmail(email *mailmsg.Message, opts AnalysisOpti
 		}
 	}
 
-	results.Content = r.contentAnalyzer.Analyze(email)
+	r.readContent(results, filter)
+
+	return results
+}
+
+// readContent analyzes what the message carries: its signature envelope, its
+// body and its files. filter is what a spam filter said of them, nil when none
+// did.
+func (r *ReportGenerator) readContent(results *AnalysisResults, filter *model.RspamdResult) {
+	// The body and the files are judged as the recipient gets to see them,
+	// once the signature envelopes are opened.
+	results.Signature = msgsign.Detect(results.Email)
+	readable := results.Signature.View
+
+	// An encrypted body is no empty one: it is left out rather than failed.
+	if !results.Signature.Unreadable {
+		results.Content = r.contentAnalyzer.Analyze(readable)
+	}
 	// It stays nil when no filter annotated the message.
 	if results.Content != nil {
 		results.Content.Rspamd = filter
@@ -276,10 +296,8 @@ func (r *ReportGenerator) AnalyzeEmail(email *mailmsg.Message, opts AnalysisOpti
 		// verdict included.
 		results.ContentReading = r.contentAnalyzer.Read(results.Content)
 	}
-	results.Attachments = r.attachmentAnalyzer.Analyze(email)
+	results.Attachments = r.attachmentAnalyzer.Analyze(readable)
 	results.AttachmentReadings = r.attachmentAnalyzer.Read(results.Attachments, filter)
-
-	return results
 }
 
 // GenerateReport creates a complete API report from analysis results
@@ -432,6 +450,8 @@ func (r *ReportGenerator) GenerateReport(testID uuid.UUID, results *AnalysisResu
 	if results.Attachments != nil {
 		report.AttachmentAnalysis = r.attachmentAnalyzer.Analysis(results.Attachments, results.AttachmentReadings)
 	}
+
+	report.MessageSignature = messageSignatureReport(results.Signature)
 
 	// Add DNS records
 	if results.DNS != nil {

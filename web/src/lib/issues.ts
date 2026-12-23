@@ -49,6 +49,12 @@ const issueLabels: Record<Issue["type"], string> = {
     archive_bomb: "Archive bomb",
     scan_error: "Scanner could not answer",
     scan_skipped: "Not fully scanned",
+    // The OpenPGP and S/MIME envelope of the content.
+    signature_malformed: "Malformed signature",
+    signature_not_7bit: "Signed content may be re-encoded",
+    signature_partial: "Signature does not cover everything",
+    signature_inline: "Signature inside the text",
+    message_encrypted: "Encrypted message",
     missing_header: "Missing required header",
     invalid_message_id: "Malformed Message-ID",
     message_id_not_fqdn: "Message-ID without a domain",

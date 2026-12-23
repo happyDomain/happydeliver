@@ -1,0 +1,36 @@
+From: Alice <alice@example.com>
+To: test@example.net
+Subject: Signed message
+Date: Tue, 01 Dec 2026 10:00:00 +0000
+Message-ID: <signed@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/signed; micalg=pgp-sha512;
+ protocol="application/pgp-signature"; boundary=sig
+
+--sig
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Hello,
+
+This message is signed: h=C3=A9.
+-- 
+Alice
+
+--sig
+Content-Type: application/pgp-signature; name="signature.asc"
+Content-Disposition: attachment; filename="signature.asc"
+
+-----BEGIN PGP SIGNATURE-----
+
+iQFPBAABCgA5FiEEKLfnM8e+MH+rERSZLhxK9VNuObYFAmssHdgbFIAAAAAABAAO
+bWFudTIsMi41KzEuMTIsMiwyAAoJEC4cSvVTbjm2ZdUIAJWI8P5XRRotpMzqGn8a
+cTlTrabndAWMLROl7OzZrDV6Md7oZoVErpFka39+ZtcfUqQsb2F8sShfIupFev5U
+iy08nDfNR7RM+epMB5mWXGC/ESKxefdr7AqbkDA8kQ58cYpE/mf5pMCl7sW/U3kL
+erLsPhHnwNdi8+fucw0tUt1R43+pTERrLDebydF8sJrmdqe/ZTFS3L4hdb9hmiJJ
+nr7sZXffmLy+pbe9040Qn+IhqYfwWj/XpPLhtZYBNmEJf018c8ujL/wbL5AamXa6
+oM2Rhw44M6NmR6kt6vo/9BdIU/tkPLU9s+lDQIaHIDdRyiRcS3EzJnbRPE+o1S0b
+flY=
+=L52K
+-----END PGP SIGNATURE-----
+--sig--

@@ -19,6 +19,7 @@
         EmailPathCard,
         ErrorDisplay,
         HeaderAnalysisCard,
+        MessageSignatureCard,
         PendingState,
         ScoreCard,
         SpamFiltersCard,
@@ -581,6 +582,15 @@
                                 status={statuses.content}
                                 open={opens("content")}
                             />
+                        </div>
+                    </div>
+                {/if}
+
+                <!-- OpenPGP and S/MIME signatures -->
+                {#if report.message_signature}
+                    <div class="row mb-4" id="signature">
+                        <div class="col-12">
+                            <MessageSignatureCard analysis={report.message_signature} />
                         </div>
                     </div>
                 {/if}
