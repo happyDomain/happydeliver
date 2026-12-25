@@ -22,6 +22,7 @@
 package app
 
 import (
+	"errors"
 	"log"
 	"net/http"
 
@@ -29,11 +30,13 @@ import (
 
 	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/metrics"
+	"git.happydns.org/happyDeliver/internal/model"
+	"git.happydns.org/happyDeliver/internal/storage"
 )
 
 // newMetrics returns the counters of this instance, or nil, which counts
 // nothing, when no token gives access to them.
-func newMetrics(cfg *config.Config) *metrics.Metrics {
+func newMetrics(cfg *config.Config, store storage.Storage) *metrics.Metrics {
 	if cfg.MetricsToken == "" {
 		return nil
 	}
@@ -43,7 +46,24 @@ func newMetrics(cfg *config.Config) *metrics.Metrics {
 	if postfixExporterURL != "" {
 		counters.RelayPostfix(postfixExporterURL)
 	}
+	restoreLastReports(counters, store)
 	return counters
+}
+
+// restoreLastReports gives counters the dates of the last reports stored, for
+// a restart not to forget them.
+func restoreLastReports(counters *metrics.Metrics, store storage.Storage) {
+	for trigger, source := range map[metrics.Trigger]model.TestSummarySource{
+		metrics.TriggerReceived: model.TestSummarySourceReceived,
+		metrics.TriggerUploaded: model.TestSummarySourceUploaded,
+	} {
+		date, err := store.LastReportDate(source)
+		if err == nil {
+			counters.LastReport(trigger, date)
+		} else if !errors.Is(err, storage.ErrNotFound) {
+			log.Printf("Unable to read the date of the last %s report for the metrics: %v", source, err)
+		}
+	}
 }
 
 // declareMetricsRoute serves counters on /metrics to those who hold the token.

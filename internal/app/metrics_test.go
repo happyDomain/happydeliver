@@ -24,15 +24,65 @@ package app
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"git.happydns.org/happyDeliver/internal/config"
+	"git.happydns.org/happyDeliver/internal/storage"
 )
+
+func newTestStore(t *testing.T) storage.Storage {
+	t.Helper()
+
+	store, err := storage.NewStorage("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	return store
+}
+
+// TestRestoreLastReports checks that a restart finds the last reports back.
+func TestRestoreLastReports(t *testing.T) {
+	store := newTestStore(t)
+	cfg := config.DefaultConfig()
+	cfg.MetricsToken = "s3cret"
+
+	scrape := func() string {
+		w := httptest.NewRecorder()
+		newMetrics(cfg, store).Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		return w.Body.String()
+	}
+	const metric = `happydeliver_last_report_timestamp_seconds{trigger="received"} `
+
+	if strings.Contains(scrape(), metric) {
+		t.Error("a last report from an empty database")
+	}
+
+	before := float64(time.Now().Unix())
+	if _, err := store.CreateReport(uuid.New(), []byte("raw"), []byte(`{"source":"received"}`), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	_, after, found := strings.Cut(scrape(), metric)
+	if !found {
+		t.Fatal("the last report was not restored")
+	}
+	line, _, _ := strings.Cut(after, "\n")
+	if got, err := strconv.ParseFloat(line, 64); err != nil || got < before {
+		t.Errorf("last report at %q, want at least %v", line, before)
+	}
+}
 
 func TestMetricsRoute(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	store := newTestStore(t)
 
 	for _, tt := range []struct {
 		name, token, header string
@@ -46,7 +96,7 @@ func TestMetricsRoute(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := config.DefaultConfig()
 			cfg.MetricsToken = tt.token
-			counters := newMetrics(cfg)
+			counters := newMetrics(cfg, store)
 
 			router := gin.New()
 			router.Use(counters.CountRequests())

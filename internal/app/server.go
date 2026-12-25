@@ -72,7 +72,7 @@ func RunServer(cfg *config.Config) error {
 	// Shared by HTTP and LMTP, for the bounds to hold across both
 	probes := urlprobe.NewGate(urlprobe.MaxConcurrentProbes, urlprobe.MaxConcurrentProbesPerDomain, urlprobe.MaxConcurrentProbesPerAddress)
 
-	counters := newMetrics(cfg)
+	counters := newMetrics(cfg, store)
 
 	// Create analyzer adapter for API
 	analyzerAdapter := analyzer.NewAPIAdapter(cfg)

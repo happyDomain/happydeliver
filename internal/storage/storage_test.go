@@ -151,6 +151,45 @@ func TestListReportSummariesLeavesOutAttachedReports(t *testing.T) {
 	}
 }
 
+// TestLastReportDate checks that neither the reports of the other source nor
+// those of attached messages hide the last one.
+func TestLastReportDate(t *testing.T) {
+	store, err := NewStorage("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if _, err := store.LastReportDate(model.TestSummarySourceReceived); !errors.Is(err, ErrNotFound) {
+		t.Errorf("empty database: got error %v, want ErrNotFound", err)
+	}
+
+	create := func(source string, parentID *uuid.UUID) time.Time {
+		t.Helper()
+		time.Sleep(time.Millisecond) // for the dates to differ
+		report, err := store.CreateReport(uuid.New(), []byte("raw"), []byte(`{"source":"`+source+`"}`), parentID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report.CreatedAt
+	}
+	create("received", nil)
+	received := create("received", nil)
+	uploaded := create("uploaded", nil)
+	orphan := uuid.New()
+	create("received", &orphan)
+	create("uploaded", &orphan)
+
+	for source, want := range map[model.TestSummarySource]time.Time{
+		model.TestSummarySourceReceived: received,
+		model.TestSummarySourceUploaded: uploaded,
+	} {
+		if got, err := store.LastReportDate(source); err != nil || !got.Equal(want) {
+			t.Errorf("last %s report at %v, error %v, want %v", source, got, err, want)
+		}
+	}
+}
+
 // parentJSON is the report of a message attaching the messages aa and bb.
 const parentJSON = `{"attachment_analysis":{"has_attachments":true,"attachments":[` +
 	`{"sha256":"aa","size":1,"attached_report_missing":"pending"},` +

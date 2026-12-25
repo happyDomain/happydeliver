@@ -155,6 +155,10 @@ func (*fakeStorage) GetReportSummary(testID uuid.UUID) (*model.TestSummary, erro
 	return nil, storage.ErrNotFound
 }
 
+func (*fakeStorage) LastReportDate(source model.TestSummarySource) (time.Time, error) {
+	return time.Time{}, storage.ErrNotFound
+}
+
 func (f *fakeStorage) Close() error { return nil }
 
 // fakeAnalyzer records the source it was called with and returns a minimal report.

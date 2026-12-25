@@ -30,6 +30,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
@@ -76,6 +77,8 @@ type Metrics struct {
 	grades         *prometheus.CounterVec
 	sectionGrades  *prometheus.CounterVec
 	scores         prometheus.Histogram
+	sectionScores  *prometheus.SummaryVec
+	lastReport     *prometheus.GaugeVec
 	authResults    *prometheus.CounterVec
 	httpRequests   *prometheus.CounterVec
 
@@ -107,6 +110,14 @@ func New() *Metrics {
 			Help:    "Score of the new graded reports, out of 100, reanalyses excluded.",
 			Buckets: prometheus.LinearBuckets(10, 10, 10),
 		}),
+		sectionScores: prometheus.NewSummaryVec(prometheus.SummaryOpts{
+			Name: "happydeliver_section_score",
+			Help: "Score of each graded section of the new reports, out of 100, reanalyses excluded.",
+		}, []string{"section"}),
+		lastReport: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "happydeliver_last_report_timestamp_seconds",
+			Help: "Unix time of the last new report, by what triggered it, reanalyses excluded. Absent until there is one.",
+		}, []string{"trigger"}),
 		authResults: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "happydeliver_auth_results_total",
 			Help: "New reports by authentication result, reanalyses excluded. Each report counts once per method: one pass is enough for a method with several results, such as DKIM.",
@@ -124,7 +135,7 @@ func New() *Metrics {
 	buildInfo.WithLabelValues(version.Version).Set(1)
 
 	m.registry.MustRegister(
-		m.analyses, m.analysisErrors, m.grades, m.sectionGrades, m.scores, m.authResults, m.httpRequests, buildInfo,
+		m.analyses, m.analysisErrors, m.grades, m.sectionGrades, m.scores, m.sectionScores, m.lastReport, m.authResults, m.httpRequests, buildInfo,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)
@@ -139,6 +150,9 @@ func New() *Metrics {
 		for _, section := range allSections {
 			m.sectionGrades.WithLabelValues(string(section.Key), grade)
 		}
+	}
+	for _, section := range allSections {
+		m.sectionScores.WithLabelValues(string(section.Key))
 	}
 	for _, method := range authMethods {
 		for _, result := range []string{resultPass, "fail", "none", resultAbsent} {
@@ -160,6 +174,7 @@ func (m *Metrics) AnalysisDone(trigger Trigger, reportJSON []byte) {
 	if trigger == TriggerReanalyzed {
 		return
 	}
+	m.LastReport(trigger, time.Now())
 
 	var report model.Report
 	if err := json.Unmarshal(reportJSON, &report); err != nil {
@@ -172,6 +187,10 @@ func (m *Metrics) AnalysisDone(trigger Trigger, reportJSON []byte) {
 	sectionGrades := map[sections.Key]string{}
 	for _, section := range sections.Summaries(&report) {
 		sectionGrades[section.Key] = section.Grade
+		// The score of a section left ungraded is a mere placeholder
+		if model.ReportGrade(section.Grade).Valid() {
+			m.sectionScores.WithLabelValues(string(section.Key)).Observe(float64(section.Score))
+		}
 	}
 	for _, section := range allSections {
 		m.sectionGrades.WithLabelValues(string(section.Key), gradeLabel(sectionGrades[section.Key])).Inc()
@@ -185,6 +204,14 @@ func (m *Metrics) AnalysisDone(trigger Trigger, reportJSON []byte) {
 	for _, method := range authMethods {
 		m.authResults.WithLabelValues(method.name, method.result(authentication)).Inc()
 	}
+}
+
+// LastReport records when the last report made by trigger was.
+func (m *Metrics) LastReport(trigger Trigger, at time.Time) {
+	if m == nil {
+		return
+	}
+	m.lastReport.WithLabelValues(string(trigger)).Set(float64(at.Unix()))
 }
 
 // gradeLabel returns grade as a label value.

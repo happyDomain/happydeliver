@@ -26,6 +26,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -53,7 +54,7 @@ func expectLines(t *testing.T, got string, want ...string) {
 
 func TestAnalysisDone(t *testing.T) {
 	m := New()
-	graded := []byte(`{"score":85,"grade":"B","summary":{"dns_grade":"A+","authentication_grade":"C"},"authentication":{
+	graded := []byte(`{"score":85,"grade":"B","summary":{"dns_grade":"A+","dns_score":100,"authentication_grade":"C","authentication_score":70},"authentication":{
 		"spf":{"result":"softfail","domain":"example.com"},
 		"dkim":[{"result":"fail"},{"result":"pass"}],
 		"dmarc":{"result":"pass"},
@@ -81,6 +82,10 @@ func TestAnalysisDone(t *testing.T) {
 		`happydeliver_section_grades_total{grade="C",section="authentication"} 1`,
 		`happydeliver_section_grades_total{grade="ungraded",section="attachments"} 2`,
 		`happydeliver_section_grades_total{grade="F",section="content"} 0`,
+		`happydeliver_section_score_sum{section="dns"} 100`,
+		`happydeliver_section_score_count{section="dns"} 1`,
+		`happydeliver_section_score_sum{section="authentication"} 70`,
+		`happydeliver_section_score_count{section="content"} 0`,
 		`happydeliver_report_score_sum 85`,
 		`happydeliver_report_score_count 1`,
 		`happydeliver_auth_results_total{method="spf",result="softfail"} 1`,
@@ -117,10 +122,31 @@ func TestAnalysisDoneUnknownValues(t *testing.T) {
 	}
 }
 
+func TestLastReport(t *testing.T) {
+	m := New()
+	if got := scrape(t, m); strings.Contains(got, "happydeliver_last_report_timestamp_seconds{") {
+		t.Error("a last report without any report")
+	}
+
+	m.LastReport(TriggerReceived, time.Unix(1000, 0))
+	m.AnalysisDone(TriggerReanalyzed, []byte(`{}`))
+	got := scrape(t, m)
+	expectLines(t, got, `happydeliver_last_report_timestamp_seconds{trigger="received"} 1000`)
+	if strings.Contains(got, `happydeliver_last_report_timestamp_seconds{trigger="reanalyzed"}`) {
+		t.Error("a reanalysis was taken for a new report")
+	}
+
+	m.AnalysisDone(TriggerReceived, []byte(`{}`))
+	if strings.Contains(scrape(t, m), `happydeliver_last_report_timestamp_seconds{trigger="received"} 1000`+"\n") {
+		t.Error("a new report did not move the date")
+	}
+}
+
 func TestNilMetrics(t *testing.T) {
 	var m *Metrics
 	m.AnalysisDone(TriggerReceived, []byte(`{}`))
 	m.AnalysisFailed(TriggerReceived)
+	m.LastReport(TriggerReceived, time.Now())
 }
 
 func TestCountRequests(t *testing.T) {

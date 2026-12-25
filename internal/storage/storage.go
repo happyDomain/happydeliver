@@ -86,6 +86,9 @@ type Storage interface {
 	DeleteOldReports(olderThan time.Time) (int64, error)
 	ListReportSummaries(offset, limit int) ([]model.TestSummary, int64, error)
 	GetReportSummary(testID uuid.UUID) (*model.TestSummary, error)
+	// LastReportDate returns when the last report from source was made, or
+	// ErrNotFound when there is none. Attached messages are left out.
+	LastReportDate(source model.TestSummarySource) (time.Time, error)
 
 	// Close closes the database connection
 	Close() error
@@ -481,6 +484,30 @@ func (s *DBStorage) GetReportSummary(testID uuid.UUID) (*model.TestSummary, erro
 
 	summary := rows[0].summary()
 	return &summary, nil
+}
+
+// LastReportDate returns when the last report from source was made, or
+// ErrNotFound when there is none.
+func (s *DBStorage) LastReportDate(source model.TestSummarySource) (time.Time, error) {
+	selectExpr, err := s.summarySelect()
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	var rows []reportSummaryRow
+	err = s.db.Table("(?) AS summaries", s.db.Model(&Report{}).Select(selectExpr).Where("parent_id IS NULL")).
+		Select("created_at").
+		Where("source = ?", string(source)).
+		Order("created_at DESC").
+		Limit(1).
+		Scan(&rows).Error
+	if err != nil {
+		return time.Time{}, fmt.Errorf("failed to get the date of the last report: %w", err)
+	}
+	if len(rows) == 0 {
+		return time.Time{}, ErrNotFound
+	}
+	return rows[0].CreatedAt, nil
 }
 
 // Close closes the database connection

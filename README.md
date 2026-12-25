@@ -227,6 +227,8 @@ network you trust.
 | `happydeliver_report_grades_total` | `grade`: `A+` to `F`, `ungraded` | New reports by grade |
 | `happydeliver_section_grades_total` | `section`: `dns`, `authentication`, `blacklist`, `headers`, `spam`, `content`, `attachments`; `grade` | New reports by grade of each section |
 | `happydeliver_report_score` | | Histogram of the scores of the new reports, out of 100 |
+| `happydeliver_section_score` | `section` | Sum and count of the scores of each section of the new reports, out of 100; ungraded sections are left out |
+| `happydeliver_last_report_timestamp_seconds` | `trigger`: `received`, `uploaded` | Date of the last new report; absent until there is one |
 | `happydeliver_auth_results_total` | `method`: `spf`, `dkim`, `dmarc`, `bimi`, `arc`, `iprev`, `x_tls`...; `result`: `pass`, `fail`, `none`, `absent`... | New reports by authentication result; one pass is enough for a method with several results, such as DKIM |
 | `happydeliver_http_requests_total` | `route`, `method`, `code` | HTTP requests, by route pattern such as `/api/report/:id` |
 | `happydeliver_build_info` | `version` | Always 1 |
@@ -238,6 +240,22 @@ the first two and in the HTTP requests, for a message not to weigh twice in
 the others. Counters start again from zero with happyDeliver, which `rate()`
 and `increase()` account for: the average score over a day, for instance, is
 `increase(happydeliver_report_score_sum[1d]) / increase(happydeliver_report_score_count[1d])`.
+The same goes for each section with `happydeliver_section_score_sum` and `_count`.
+
+These figures do not depend on `-report-retention`: reports are counted as they
+are made, and deleting them takes nothing back. How far back you can look is up
+to the retention of Prometheus. Only the date of the last report is read from
+the database, when happyDeliver starts: if the retention deleted that report
+meanwhile, the metric is absent until the next one. An alert has to cover it:
+
+```yaml
+- alert: HappyDeliverNoMail
+  expr: |
+    time() - happydeliver_last_report_timestamp_seconds{trigger="received"} > 86400
+    or absent(happydeliver_last_report_timestamp_seconds{trigger="received"})
+  for: 15m
+```
+
 No metric carries a domain, an address or a test ID.
 
 #### 3. Integrate with your existing e-mail setup

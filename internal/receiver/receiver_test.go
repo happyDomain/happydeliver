@@ -100,6 +100,10 @@ func (*mockStorage) GetReportSummary(testID uuid.UUID) (*model.TestSummary, erro
 	return nil, storage.ErrNotFound
 }
 
+func (*mockStorage) LastReportDate(source model.TestSummarySource) (time.Time, error) {
+	return time.Time{}, storage.ErrNotFound
+}
+
 func (m *mockStorage) Close() error { return nil }
 
 // errReader is an io.Reader that always fails, to exercise read-error paths.
