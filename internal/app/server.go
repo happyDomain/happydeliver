@@ -136,7 +136,7 @@ func RunServer(cfg *config.Config) error {
 	// Register API routes
 	api.RegisterHandlers(apiGroup, handler)
 	declareMetricsRoute(router, cfg, counters)
-	web.DeclareRoutes(cfg, store, router)
+	web.DeclareRoutes(cfg, store, router, reportImageLimits(cfg)...)
 
 	// Start API server
 	log.Printf("Starting API server on %s", cfg.Bind)

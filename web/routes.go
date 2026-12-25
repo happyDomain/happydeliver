@@ -284,7 +284,9 @@ func applyAssetCacheControl(c *gin.Context) {
 	}
 }
 
-func DeclareRoutes(cfg *config.Config, store reportStore, router *gin.Engine) {
+// DeclareRoutes serves the web interface. imageLimits run ahead of the images
+// of the reports, the only pages that read a whole report.
+func DeclareRoutes(cfg *config.Config, store reportStore, router *gin.Engine, imageLimits ...gin.HandlerFunc) {
 	appConfig := map[string]interface{}{}
 
 	// Always given, 0 meaning that reports are kept for ever: without it,
@@ -348,7 +350,7 @@ func DeclareRoutes(cfg *config.Config, store reportStore, router *gin.Engine) {
 	router.GET("/domain/:domain", page(cfg, checkMeta("domain", "Domain Test", domainDescription, displayDomain)))
 	router.GET("/test/", page(cfg, noIndexMeta))
 	router.GET("/test/:testid", page(cfg, reportMeta(store)))
-	router.GET("/test/:testid/og.png", serveReportImage(store))
+	router.Group("/", imageLimits...).GET("/test/:testid/og.png", serveReportImage(store))
 	router.GET("/history/", page(cfg, historyMeta))
 	router.GET("/manifest.webmanifest", serveOrReverse("", cfg))
 	router.GET("/img/*path", serveOrReverse("", cfg))

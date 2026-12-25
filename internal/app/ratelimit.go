@@ -28,12 +28,23 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"git.happydns.org/happyDeliver/internal/api"
+	"git.happydns.org/happyDeliver/internal/config"
 	"git.happydns.org/happyDeliver/internal/quota"
 )
 
 // rateLimitExceeded answers a request over its rate limit.
 func rateLimitExceeded(c *gin.Context, info ratelimit.Info) {
 	api.TooManyRequests(c, "Too many requests.", time.Until(info.ResetTime))
+}
+
+// reportImageLimits bounds the images the shared reports are previewed with, on
+// an allowance apart from the API's: the average rate is the same, but a link
+// posted in several places is previewed by bursts.
+func reportImageLimits(cfg *config.Config) []gin.HandlerFunc {
+	if cfg.RateLimit == 0 {
+		return nil
+	}
+	return []gin.HandlerFunc{rateLimiter(10*time.Second, 10*cfg.RateLimit)}
 }
 
 // rateLimiter allows each client IP, each /64 in IPv6, limit requests every

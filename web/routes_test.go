@@ -345,6 +345,26 @@ func TestReportImage(t *testing.T) {
 	}
 }
 
+// TestReportImageLimits checks that the limits hold the images, and only them.
+func TestReportImageLimits(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	DeclareRoutes(config.DefaultConfig(), summaries, router, func(c *gin.Context) {
+		c.AbortWithStatus(http.StatusTooManyRequests)
+	})
+
+	for target, limited := range map[string]bool{
+		reportImagePath(reportID):               true,
+		"/test/" + utils.UUIDToBase32(reportID): false,
+	} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
+		if got := w.Code == http.StatusTooManyRequests; got != limited {
+			t.Errorf("GET %s: status %d, limited should be %v", target, w.Code, limited)
+		}
+	}
+}
+
 func TestETagMatches(t *testing.T) {
 	const etag = `"abc"`
 	for header, want := range map[string]bool{
