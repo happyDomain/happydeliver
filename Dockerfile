@@ -109,7 +109,7 @@ RUN wget https://download-mirror.savannah.gnu.org/releases/spamass-milt/spamass-
     ./configure && make install
 
 # Stage 4: Postfix metrics, relayed by happyDeliver on /metrics
-FROM ghcr.io/hsn723/postfix_exporter:0.20.0 AS postfix_exporter
+FROM ghcr.io/hsn723/postfix_exporter:0.21.3 AS postfix_exporter
 
 # Stage 5: Runtime image with Postfix and all filters
 FROM alpine:3.25
