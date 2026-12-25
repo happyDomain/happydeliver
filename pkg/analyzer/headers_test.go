@@ -23,6 +23,7 @@ package analyzer
 
 import (
 	"fmt"
+	"maps"
 	"net/mail"
 	"net/textproto"
 	"slices"
@@ -34,6 +35,37 @@ import (
 
 	"git.happydns.org/happyDeliver/pkg/mailmsg"
 )
+
+// TestCalculateHeaderScoreGradeFloor checks that no pile of missing headers
+// grades below F.
+func TestCalculateHeaderScoreGradeFloor(t *testing.T) {
+	complete := map[string]string{
+		"From":       "sender@example.com",
+		"To":         "recipient@example.com",
+		"Subject":    "Test",
+		"Date":       "Mon, 01 Jan 2024 12:00:00 +0000",
+		"Message-ID": "<abc123@example.com>",
+	}
+
+	analyzer := NewHeaderAnalyzer()
+	for _, missing := range [][]string{
+		{"Date"},
+		{"Message-ID"},
+		{"Message-ID", "Subject"},
+		{"Message-ID", "Subject", "Date", "From"},
+	} {
+		fields := maps.Clone(complete)
+		for _, name := range missing {
+			delete(fields, name)
+		}
+		// Without any part, the MIME structure is missing too
+		email := &mailmsg.Message{Header: createHeaderWithFields(fields), MessageID: fields["Message-ID"], Date: fields["Date"]}
+
+		if _, grade := analyzer.CalculateHeaderScore(analyzer.GenerateHeaderAnalysis(email, nil), nil); grade != 'F' {
+			t.Errorf("without %v: grade %c, want F", missing, grade)
+		}
+	}
+}
 
 func TestCalculateHeaderScore(t *testing.T) {
 	tests := []struct {

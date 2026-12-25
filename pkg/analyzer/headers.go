@@ -150,7 +150,8 @@ func (h *HeaderAnalyzer) CalculateHeaderScore(analysis *model.HeaderAnalysis, dm
 	if score > 100 {
 		score = 100
 	}
-	grade := 'A' + max(6-maxGrade, 0)
+	// The deductions add up past F, the last grade of the scale
+	grade := 'A' + min(max(6-maxGrade, 0), 'F'-'A')
 
 	return score, rune(grade)
 }
