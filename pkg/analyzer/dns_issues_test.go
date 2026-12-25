@@ -498,6 +498,10 @@ func TestMXIssuesOfAnotherReturnPath(t *testing.T) {
 		FromMxRecords: &[]model.MXRecord{{Host: "mx.example.com", Valid: true}, {Host: "old.example.com", Error: utils.PtrTo("no address")}},
 		RpDomain:      utils.PtrTo("bounces.example.net"),
 		RpMxRecords:   &[]model.MXRecord{},
+		ReturnOk: &model.ReturnOK{
+			From:       &model.ReturnOKDomain{Domain: "example.com", Status: returnOKStatusPass},
+			ReturnPath: &model.ReturnOKDomain{Domain: "bounces.example.net", OrgDomain: utils.PtrTo("example.net"), Status: returnOKStatusPass},
+		},
 	}
 
 	score, from, rp := analyzer.calculateMXScore(results)

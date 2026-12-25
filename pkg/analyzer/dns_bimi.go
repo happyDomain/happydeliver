@@ -44,6 +44,9 @@ const DefaultBIMIAssetsTimeout = 45 * time.Second
 // bimiNoRecord is the error of a location that holds nothing at all.
 const bimiNoRecord = "No BIMI record found"
 
+// bimiLookupFailure starts the error of a record that could not be looked up.
+const bimiLookupFailure = "Failed to lookup BIMI record: "
+
 // bimiBrokenPenalty is what a published BIMI record that is broken costs the
 // DNS section: enough to take it below an A, so that a sender who published a
 // record on purpose looks at why no mailbox will ever act on it.
@@ -94,7 +97,7 @@ func (d *DNSAnalyzer) checkBIMIRecord(domain, selector, localPart string, dmarc 
 	if err != nil {
 		msg := bimiNoRecord
 		if !errors.Is(err, bimi.ErrNoRecord) {
-			msg = fmt.Sprintf("Failed to lookup BIMI record: %s", formatDNSError(err))
+			msg = bimiLookupFailure + formatDNSError(err)
 		}
 		return &model.BIMIRecord{
 			Selector: selector,
@@ -298,7 +301,8 @@ func bimiIssues(record *model.BIMIRecord, dmarc *model.DMARCRecord, domain strin
 				c.note(issue)
 			}
 		}
-	} else if dmarcEnforced(dmarc) {
+	} else if dmarcEnforced(dmarc) && utils.Deref(record.Error) != bimiLookupFailure+errDNSBudget.Error() {
+		// A lookup the budget refused does not tell the record missing
 		c.note(bimiMissingIssue(record, domain))
 	}
 	if c.issues == nil {

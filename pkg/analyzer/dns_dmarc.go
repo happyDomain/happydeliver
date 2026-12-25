@@ -79,11 +79,18 @@ func (d *DNSAnalyzer) checkDMARCRecord(domain string, existence dmarc.Existence)
 // checkDMARCRecordWith is checkDMARCRecord with a walker the caller shares, so
 // that the alignment of the same analysis reuses its queries.
 func (d *DNSAnalyzer) checkDMARCRecordWith(walker *dmarc.Walker, domain string, existence dmarc.Existence) *model.DMARCRecord {
+	rec, discovery := discoverDMARCRecord(walker, domain, existence)
+	verifyDMARCReportURIs(walker, rec, discovery)
+	return rec
+}
+
+// discoverDMARCRecord is checkDMARCRecordWith short of the report URIs, which
+// verifyDMARCReportURIs adds.
+func discoverDMARCRecord(walker *dmarc.Walker, domain string, existence dmarc.Existence) (*model.DMARCRecord, dmarc.Discovery) {
 	discovery := walker.Discover(context.Background(), domain)
 	rec := dmarcRecordModel(discovery)
 	rec.TreeWalk = dmarcTreeWalkModel(discovery.Walk)
 	if discovery.Record != nil {
-		rec.ReportUris = dmarcReportURIsModel(discovery.Record, walker.VerifyExternalDestinations(context.Background(), discovery))
 		rec.PolicySource = utils.PtrTo(model.DMARCRecordPolicySource(discovery.Source))
 		rec.OrganizationalDomain = utils.PtrTo(discovery.OrganizationalDomain)
 		if assessment := discovery.Assess(existence); assessment.Applies {
@@ -94,7 +101,16 @@ func (d *DNSAnalyzer) checkDMARCRecordWith(walker *dmarc.Walker, domain string, 
 			}
 		}
 	}
-	return rec
+	return rec, discovery
+}
+
+// verifyDMARCReportURIs lists in rec the report URIs of the record discovered,
+// each with its verification. That takes lookups for each external
+// destination, as many as the record names.
+func verifyDMARCReportURIs(walker *dmarc.Walker, rec *model.DMARCRecord, discovery dmarc.Discovery) {
+	if discovery.Record != nil {
+		rec.ReportUris = dmarcReportURIsModel(discovery.Record, walker.VerifyExternalDestinations(context.Background(), discovery))
+	}
 }
 
 // alignByTreeWalk replaces the organizational domains of alignment, which the

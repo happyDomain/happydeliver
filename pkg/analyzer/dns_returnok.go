@@ -82,6 +82,11 @@ func (d *DNSAnalyzer) checkReturnOKDomain(domain, orgDomain string) *model.Retur
 		}
 	}
 
+	if !hasMX && !hasAddress && !nullMX && d.budget.exhausted() {
+		// Not looked up, rather than found to have nothing
+		return nil
+	}
+
 	result.HasMx = utils.PtrTo(hasMX)
 	result.HasAddress = utils.PtrTo(hasAddress)
 

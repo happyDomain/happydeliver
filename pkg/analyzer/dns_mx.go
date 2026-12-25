@@ -61,7 +61,7 @@ func (d *DNSAnalyzer) checkMXRecords(domain string) (*[]model.MXRecord, string) 
 		if utils.IsDNSNotFound(err) {
 			return &results, ""
 		}
-		return nil, fmt.Sprintf("Failed to lookup MX records of %s: %s", domain, formatDNSError(err))
+		return nil, lookupFailure("MX records of "+domain, err)
 	}
 
 	if IsNullMX(mxRecords) {
@@ -131,9 +131,8 @@ func (d *DNSAnalyzer) checkMXTarget(mx *net.MX) (model.MXRecord, string) {
 	addrs, err := utils.ResolveHost(context.Background(), d.resolver, host, d.Timeout)
 	if err != nil {
 		// Nothing is known of the target: it is not charged to the sender.
-		failure := fmt.Sprintf("Failed to lookup the addresses of the MX target %s: %s", host, formatDNSError(err))
 		rec.Error = utils.PtrTo(fmt.Sprintf("%s could not be resolved by this instance: %s", host, formatDNSError(err)))
-		return rec, failure
+		return rec, lookupFailure("the addresses of the MX target "+host, err)
 	}
 	if len(addrs) == 0 {
 		rec.Valid = false
@@ -276,6 +275,10 @@ func mxIssues(c *checkScore, domain string, records *[]model.MXRecord, reach *mo
 			message = fmt.Sprintf("%s publishes no MX record and relies on its A/AAAA record as an implicit MX for %s.", domain, lost)
 			// Mail still finds its way there, as receivers accept an implicit
 			// MX: only the missing record is charged, a quarter of the points.
+			points /= 4
+		} else if reach == nil {
+			// Not looked up: charged as the implicit MX it may have
+			message = fmt.Sprintf("%s publishes no MX record. Whether its A/AAAA record can stand in as an implicit MX for %s could not be checked.", domain, lost)
 			points /= 4
 		}
 		c.deduct(points, newIssue(model.IssueTypeMxMissing, model.IssueSeverityLow, domain, message, publish))

@@ -23,6 +23,7 @@ package analyzer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -293,6 +294,12 @@ func (d *DNSAnalyzer) resolveSPFRecords(domain string, walk *spfWalk, depth int,
 	txtRecords, err := d.resolver.LookupTXT(ctx, domain)
 	if isVoidAnswer(err, len(txtRecords)) {
 		walk.void[strings.ToLower(domain)] = true
+	}
+	if errors.Is(err, errDNSBudget) && !isMainRecord {
+		// Left out, countSPFLookups takes it for a target not followed. An
+		// entry would have the record charged for it, and there may be
+		// thousands of them.
+		return nil
 	}
 	if err != nil {
 		return &[]model.SPFRecord{

@@ -22,6 +22,7 @@
 package analyzer
 
 import (
+	"context"
 	"crypto/x509"
 	"net"
 	"net/http"
@@ -45,6 +46,9 @@ import (
 type DNSAnalyzer struct {
 	Timeout  time.Duration
 	resolver DNSResolver
+	// budget is what resolver makes its lookups on, on the copy within
+	// returns for one analysis. Nil elsewhere.
+	budget *dnsBudget
 	// ipOrigin says where the sending address comes from. Nil leaves the
 	// question unasked.
 	ipOrigin ipinfo.Source
@@ -172,6 +176,15 @@ func (d *DNSAnalyzer) populateInboundHopResults(results *model.DNSResults, inbou
 // inboundHop, as picked by InboundHop, provides the sender IP used for
 // PTR/FCrDNS verification and the announced HELO name. It may be nil.
 func (d *DNSAnalyzer) AnalyzeDNS(email *mailmsg.Message, headersResults *model.HeaderAnalysis, inboundHop *model.ReceivedHop) *model.DNSResults {
+	budget, cancel := newDNSBudget(context.Background())
+	defer cancel()
+
+	results := d.within(budget).analyzeDNS(email, headersResults, inboundHop)
+	budget.report(results)
+	return results
+}
+
+func (d *DNSAnalyzer) analyzeDNS(email *mailmsg.Message, headersResults *model.HeaderAnalysis, inboundHop *model.ReceivedHop) *model.DNSResults {
 	// Extract domain from From address
 	if headersResults.DomainAlignment.FromDomain == nil || *headersResults.DomainAlignment.FromDomain == "" {
 		results := &model.DNSResults{
@@ -295,10 +308,18 @@ func (d *DNSAnalyzer) AnalyzeBIMIOnly(domain, selector, localPart string) (*mode
 		selector = "default"
 	}
 
-	// No other lookup tells whether the domain exists
-	dmarc := d.checkDMARCRecord(domain, domainExistence(nil))
+	budget, cancel := newDNSBudget(context.Background())
+	defer cancel()
+	d = d.within(budget)
 
-	return d.checkBIMIRecord(domain, selector, localPart, dmarc), dmarc
+	// No other lookup tells whether the domain exists
+	walker := d.dmarcWalker()
+	dmarc, discovery := discoverDMARCRecord(walker, domain, domainExistence(nil))
+
+	// Before the report URIs, which may take all the lookups left
+	rec := d.checkBIMIRecord(domain, selector, localPart, dmarc)
+	verifyDMARCReportURIs(walker, dmarc, discovery)
+	return rec, dmarc
 }
 
 // BIMIOnlyIssues is what the BIMI and DMARC records of domain call for

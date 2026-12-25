@@ -22,6 +22,7 @@
 package analyzer
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/mail"
@@ -42,11 +43,14 @@ import (
 )
 
 // HeaderAnalyzer analyzes email header quality and structure
-type HeaderAnalyzer struct{}
+type HeaderAnalyzer struct {
+	// resolver finds the reverse names of the Received chain.
+	resolver DNSResolver
+}
 
 // NewHeaderAnalyzer creates a new header analyzer
 func NewHeaderAnalyzer() *HeaderAnalyzer {
-	return &HeaderAnalyzer{}
+	return &HeaderAnalyzer{resolver: NewStandardDNSResolver()}
 }
 
 // CalculateHeaderScore evaluates email structural quality from header analysis.
@@ -883,11 +887,22 @@ func (h *HeaderAnalyzer) parseReceivedChain(email *mailmsg.Message) []model.Rece
 		return nil
 	}
 
+	// A budget apart from the one of the DNS analysis: a message with
+	// hundreds of Received headers would leave nothing to the PTR check.
+	budget, cancel := newDNSBudget(context.Background())
+	defer cancel()
+	resolver := &budgetResolver{resolver: h.resolver, budget: budget}
+
 	var chain []model.ReceivedHop
 
 	for _, receivedValue := range receivedHeaders {
 		hop := h.parseReceivedHeader(receivedValue)
 		if hop != nil {
+			if hop.Ip != nil {
+				if names, err := resolver.LookupAddr(budget.ctx, *hop.Ip); err == nil && len(names) > 0 {
+					hop.Reverse = utils.PtrTo(strings.TrimSuffix(names[0], "."))
+				}
+			}
 			chain = append(chain, *hop)
 		}
 	}
@@ -1006,13 +1021,6 @@ func (h *HeaderAnalyzer) parseReceivedHeader(receivedValue string) *model.Receiv
 	// Extract the address of the client the receiving MTA recorded
 	if ipStr := receivedIP(normalized); ipStr != "" {
 		hop.Ip = &ipStr
-
-		// Perform reverse DNS lookup
-		if reverseNames, err := net.LookupAddr(ipStr); err == nil && len(reverseNames) > 0 {
-			// Remove trailing dot from PTR record
-			reverse := strings.TrimSuffix(reverseNames[0], ".")
-			hop.Reverse = &reverse
-		}
 	}
 
 	// Extract timestamp - usually at the end after semicolon

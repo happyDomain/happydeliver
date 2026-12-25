@@ -33,8 +33,13 @@ import (
 	"git.happydns.org/happyDeliver/pkg/domainname"
 )
 
+// maxPTRForward is how many of the PTR names of an address are resolved back,
+// the limit RFC 7208 section 4.6.4 gives receivers. More would spend on the
+// sending address, often shared, the lookups the records of the sender need.
+const maxPTRForward = 10
+
 // checkPTRAndForward performs reverse DNS lookup (PTR) and forward confirmation (A/AAAA)
-// Returns PTR hostnames and their corresponding forward-resolved IPs
+// Returns PTR hostnames and the forward-resolved IPs of the first maxPTRForward
 func (d *DNSAnalyzer) checkPTRAndForward(ip string) ([]string, []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), d.Timeout)
 	defer cancel()
@@ -48,8 +53,8 @@ func (d *DNSAnalyzer) checkPTRAndForward(ip string) ([]string, []string) {
 	var forwardIPs []string
 	seenIPs := make(map[string]bool)
 
-	// For each PTR record, perform forward DNS lookup (A/AAAA)
-	for _, ptrName := range ptrNames {
+	// For each of the first PTR records, perform forward DNS lookup (A/AAAA)
+	for _, ptrName := range ptrNames[:min(len(ptrNames), maxPTRForward)] {
 		// Look up A records
 		ctx, cancel := context.WithTimeout(context.Background(), d.Timeout)
 		aRecords, err := d.resolver.LookupHost(ctx, ptrName)

@@ -237,18 +237,22 @@ func (a *APIAdapter) ReanalyzeEmailBytes(rawEmail []byte, testID uuid.UUID, sour
 
 // AnalyzeDomain performs DNS analysis for a domain and returns the results,
 // with the mail policies of the domain read alongside: they wait on other
-// lookups, and an HTTPS fetch, so both run at once.
+// lookups, and an HTTPS fetch, so both run at once, on one DNS budget.
 func (a *APIAdapter) AnalyzeDomain(ctx context.Context, domain string) (*model.DNSResults, *model.MailPolicies, int, string) {
 	dnsAnalyzer := a.analyzer.generator.dnsAnalyzer
+
+	budget, cancel := newDNSBudget(ctx)
+	defer cancel()
 
 	var policies *model.MailPolicies
 	var wg sync.WaitGroup
 	if a.policies != nil {
-		wg.Go(func() { policies = a.policies.Check(ctx, domain) })
+		wg.Go(func() { policies = a.policies.within(budget).Check(ctx, domain) })
 	}
 
-	dnsResults := dnsAnalyzer.AnalyzeDomainOnly(domain)
+	dnsResults := dnsAnalyzer.within(budget).AnalyzeDomainOnly(domain)
 	wg.Wait()
+	budget.report(dnsResults)
 
 	EvaluateMailPolicies(policies, domain, dnsResults.FromMxRecords)
 	score, grade := dnsAnalyzer.CalculateDomainOnlyScoreWithPolicies(dnsResults, policies)
