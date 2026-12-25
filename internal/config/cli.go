@@ -61,7 +61,7 @@ func declareFlags(o *Config) {
 	flag.StringVar(&o.CustomLogoURL, "custom-logo-url", o.CustomLogoURL, "URL for custom logo image in the web UI")
 	flag.BoolVar(&o.DisableTestList, "disable-test-list", o.DisableTestList, "Disable the public test listing endpoint")
 	flag.BoolVar(&o.DisableEmlUpload, "disable-eml-upload", o.DisableEmlUpload, "Disable the EML file upload endpoint")
-	flag.UintVar(&o.MaxConcurrentAnalyses, "max-concurrent-analyses", o.MaxConcurrentAnalyses, "Maximum number of uploads and reanalyses the API runs at the same time (0 = unlimited); received messages are bounded by the MTA's LMTP concurrency instead")
+	flag.UintVar(&o.MaxConcurrentAnalyses, "max-concurrent-analyses", o.MaxConcurrentAnalyses, "Maximum number of uploads, reanalyses and domain tests the API runs at the same time (0 = unlimited); received messages are bounded by the MTA's LMTP concurrency instead")
 	flag.BoolVar(&o.DisableMXProbes, "disable-mx-probes", o.DisableMXProbes, "Disable the Mail Servers section of the domain test, which connects to the MX of the tested domain on port 25")
 	flag.DurationVar(&o.Analysis.MXProbe.Timeout, "mx-probe-timeout", o.Analysis.MXProbe.Timeout, "Timeout of the SMTP probe of one MX address")
 	flag.StringVar(&o.Analysis.MXProbe.HeloName, "mx-probe-helo", o.Analysis.MXProbe.HeloName, "Hostname announced in EHLO when probing MX (default: -receiver-hostname); give it matching A and PTR records")

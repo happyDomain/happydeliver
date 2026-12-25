@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -220,5 +221,48 @@ func TestRetryAfterSeconds(t *testing.T) {
 		if got := retryAfterSeconds(tt.wait); got != tt.want {
 			t.Errorf("retryAfterSeconds(%s) = %d, want %d", tt.wait, got, tt.want)
 		}
+	}
+}
+
+// TestDomainTestTakesASlot checks that a domain test finding no free slot is
+// answered 503, and that it does not spend the allowance of the client IP.
+func TestDomainTestTakesASlot(t *testing.T) {
+	handler, _, _ := newAdmissionTestHandler(t, 1, 1)
+	if err := handler.admission.slots.Acquire(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+
+	testDomain := func(ctx context.Context) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/domain", strings.NewReader(`{"domain":"example.com"}`)).WithContext(ctx)
+		req.RemoteAddr = "192.0.2.1:12345"
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = req
+		handler.TestDomain(c)
+		return rec
+	}
+
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	rec := testDomain(gone)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("Status = %d, expected %d: %s", rec.Code, http.StatusServiceUnavailable, rec.Body.String())
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Error("Expected a Retry-After header")
+	}
+
+	handler.admission.slots.Release(1)
+	for range 3 {
+		if rec := testDomain(context.Background()); rec.Code != http.StatusOK {
+			t.Fatalf("Status = %d, expected %d: %s", rec.Code, http.StatusOK, rec.Body.String())
+		}
+	}
+	if !handler.admission.slots.TryAcquire(1) {
+		t.Error("The slot was not given back once the analysis ended")
+	}
+	handler.admission.slots.Release(1)
+	if rec := upload(t, handler, "file", "192.0.2.1", context.Background()); rec.Code != http.StatusCreated {
+		t.Errorf("Upload after domain tests: Status = %d, expected %d", rec.Code, http.StatusCreated)
 	}
 }

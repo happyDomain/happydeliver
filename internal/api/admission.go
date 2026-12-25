@@ -71,8 +71,17 @@ func (a analysisAdmission) admit(c *gin.Context) (release func(), ok bool) {
 		return nil, false
 	}
 
-	if !a.acquireSlot(c.Request.Context()) {
+	release, ok = a.admitSlot(c)
+	if !ok {
 		cancel()
+	}
+	return release, ok
+}
+
+// admitSlot is admit without the allowance of the client IP, for the analyses
+// that do not count in it but take a slot all the same.
+func (a analysisAdmission) admitSlot(c *gin.Context) (release func(), ok bool) {
+	if !a.acquireSlot(c.Request.Context()) {
 		c.Header("Retry-After", strconv.Itoa(int(analysisQueueWait.Seconds())))
 		c.AbortWithStatusJSON(http.StatusServiceUnavailable, model.Error{
 			Error:   "busy",

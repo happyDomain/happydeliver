@@ -82,7 +82,7 @@ type APIHandler struct {
 	// components probes what this build ships along with, if anything
 	components componentProbe
 
-	// admission decides whether an upload or a reanalysis may start
+	// admission decides whether an upload, a reanalysis or a domain test may start
 	admission analysisAdmission
 
 	// attached analyzes in the background the messages attached to the uploads
@@ -632,6 +632,12 @@ func (h *APIHandler) TestDomain(c *gin.Context) {
 		})
 		return
 	}
+
+	release, ok := h.admission.admitSlot(c)
+	if !ok {
+		return
+	}
+	defer release()
 
 	// The reputation check waits on other services than the DNS analysis
 	// does, so the two run at once rather than one budget after the other.

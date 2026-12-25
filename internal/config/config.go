@@ -63,9 +63,9 @@ type Config struct {
 	DisableMXProbes  bool          // Disable the SMTP probes of the Mail Servers section of the domain test
 	MetricsToken     string        // Bearer token giving access to /metrics. Empty = no metrics
 	MaxMessageSize   int64         // Maximum size in bytes of a message, whether received over LMTP or uploaded as EML
-	// MaxConcurrentAnalyses bounds the uploads and reanalyses running at
-	// once; 0 lifts it. Received messages are bounded by the MTA's LMTP
-	// concurrency instead.
+	// MaxConcurrentAnalyses bounds the uploads, reanalyses and domain tests
+	// running at once; 0 lifts it. Received messages are bounded by the
+	// MTA's LMTP concurrency instead.
 	MaxConcurrentAnalyses uint
 	// AnalysisRateLimit is how many analyses one IP may cause each minute,
 	// over HTTP and LMTP together; 0 lifts it.

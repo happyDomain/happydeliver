@@ -364,6 +364,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          description: Too many analyses are running on this instance; retry after the delay given in Retry-After
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /domain/mail-servers:
     post:
