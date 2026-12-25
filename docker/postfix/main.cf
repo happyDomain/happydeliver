@@ -67,6 +67,8 @@ smtpd_recipient_restrictions =
 
 # TLS - record the negotiated cipher/protocol in the Received: header
 smtpd_tls_received_header = yes
+# One log line per TLS session, which postfix_exporter counts
+smtpd_tls_loglevel = 1
 
 # Logging
 debug_peer_level = 2
