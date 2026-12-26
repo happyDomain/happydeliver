@@ -94,7 +94,7 @@ func TestSPFVoidLookups(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			d := newFakeAnalyzer(&fakeResolver{txt: tt.txt, mx: tt.mx, hosts: tt.hosts, err: tt.err})
-			records := d.checkSPFRecords("example.com")
+			records := d.checkSPFRecords("example.com", spfSession{})
 			if got := utils.Deref((*records)[0].VoidLookups); got != tt.wantVoids {
 				t.Fatalf("void lookups = %d, want %d (records %+v)", got, tt.wantVoids, *records)
 			}
@@ -120,7 +120,7 @@ func TestSPFPtrMechanism(t *testing.T) {
 			"_spf.example.net": {"v=spf1 ptr:example.net ip4:192.0.2.0/24 -all"},
 		},
 	})
-	records := d.checkSPFRecords("example.com")
+	records := d.checkSPFRecords("example.com", spfSession{})
 	score, issues := d.calculateSPFScore(&model.DNSResults{FromDomain: "example.com", SpfRecords: records})
 	issue := hasIssue(issues, model.IssueTypeSpfPtr)
 	if issue == nil || utils.Deref(issue.Location) != "_spf.example.net" || score != 90 {

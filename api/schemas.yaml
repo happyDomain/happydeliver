@@ -2043,10 +2043,23 @@ components:
         dns_lookups_partial:
           type: boolean
           description: >-
-            Whether some target could not be followed (a macro, a record that
-            could not be fetched, a loop), so that the true count of
+            Whether some target could not be followed (a macro whose value is
+            not known, a record that could not be fetched, a loop), so that
+            the true count of
             dns_lookups may be higher.
           example: false
+        macro_targets:
+          type: object
+          additionalProperties:
+            type: string
+          description: >-
+            The domains the include and redirect targets holding macros stand
+            for, by target as written in the record. A target whose macros
+            have no known value is left out, and was not followed: only the
+            domain of the record is known without a message this instance
+            received.
+          example:
+            "%{ir}._spf.example.com": "1.2.0.192._spf.example.com"
         void_lookups:
           type: integer
           description: >-

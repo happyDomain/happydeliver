@@ -237,7 +237,7 @@ func (r *ReportGenerator) AnalyzeEmail(email *mailmsg.Message, opts AnalysisOpti
 	if results.Source == model.ReportSourceReceived {
 		r.authAnalyzer.ReconcileXTLS(results.Authentication, inboundHop)
 	}
-	results.DNS = r.dnsAnalyzer.AnalyzeDNS(email, results.Headers, inboundHop)
+	results.DNS = r.dnsAnalyzer.AnalyzeDNS(email, results.Headers, inboundHop, results.Source)
 	if results.Headers != nil && results.Headers.Issues != nil {
 		results.Headers.Issues.ReceivedChain = issueList(receivedReverseIssues(inboundHop, results.DNS, results.Source))
 	}

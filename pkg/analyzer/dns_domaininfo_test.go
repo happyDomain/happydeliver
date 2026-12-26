@@ -177,7 +177,7 @@ func TestAnalyzeDNSDomainInfo(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			results := d.AnalyzeDNS(email, &model.HeaderAnalysis{DomainAlignment: &tt.alignment}, nil)
+			results := d.AnalyzeDNS(email, &model.HeaderAnalysis{DomainAlignment: &tt.alignment}, nil, model.ReportSourceReceived)
 
 			if results.FromDomainInfo == nil {
 				t.Fatal("FromDomainInfo = nil")

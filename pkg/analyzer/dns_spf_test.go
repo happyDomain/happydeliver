@@ -454,7 +454,7 @@ func TestCheckSPFRecordsForeignRecordHint(t *testing.T) {
 		"example.com": {phantom},
 	}, nil)
 
-	records := analyzer.checkSPFRecords("example.com")
+	records := analyzer.checkSPFRecords("example.com", spfSession{})
 	if records == nil || len(*records) != 1 {
 		t.Fatalf("expected exactly one SPF result, got %v", records)
 	}
@@ -540,7 +540,7 @@ func TestCheckHeloSPFRecord(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			analyzer := newMockAnalyzer(tt.txt, tt.errMap)
 
-			records := analyzer.checkSPFRecords(tt.helo)
+			records := analyzer.checkSPFRecords(tt.helo, spfSession{})
 
 			if records == nil || len(*records) == 0 {
 				t.Fatal("checkSPFRecords() returned nothing, want a result")
@@ -588,7 +588,7 @@ func TestCheckHeloSPFRecordFollowsIncludes(t *testing.T) {
 		"_spf.example.net": {"v=spf1 ip4:192.0.2.0/24 a ~all"},
 	}, nil)
 
-	records := analyzer.checkSPFRecords("mail.example.com")
+	records := analyzer.checkSPFRecords("mail.example.com", spfSession{})
 	if records == nil || len(*records) != 2 {
 		t.Fatalf("checkSPFRecords() = %v, want the record and its include", records)
 	}
@@ -825,7 +825,7 @@ func TestCountSPFLookups(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			records := newMockAnalyzer(tt.txt, nil).checkSPFRecords("example.com")
+			records := newMockAnalyzer(tt.txt, nil).checkSPFRecords("example.com", spfSession{})
 			if records == nil || len(*records) == 0 {
 				t.Fatal("no SPF result")
 			}
@@ -845,7 +845,7 @@ func TestCheckSPFRecordsListsADomainOnceWhateverItsCase(t *testing.T) {
 		"example.com":      {"v=spf1 include:_spf.example.net include:_SPF.Example.NET -all"},
 		"_spf.example.net": {"v=spf1 mx ~all"},
 		"_SPF.Example.NET": {"v=spf1 mx ~all"},
-	}, nil).checkSPFRecords("example.com")
+	}, nil).checkSPFRecords("example.com", spfSession{})
 
 	var domains []string
 	for _, r := range *records {
@@ -861,7 +861,7 @@ func TestCheckSPFRecordsListsADomainOnceWhateverItsCase(t *testing.T) {
 func TestSeveralSPFRecordsHaveNoCount(t *testing.T) {
 	several := []string{"v=spf1 mx -all", "v=spf1 a mx -all"}
 
-	records := *newMockAnalyzer(map[string][]string{"example.com": several}, nil).checkSPFRecords("example.com")
+	records := *newMockAnalyzer(map[string][]string{"example.com": several}, nil).checkSPFRecords("example.com", spfSession{})
 	if len(records) != 1 || records[0].DnsLookups != nil || records[0].VoidLookups != nil {
 		t.Errorf("records = %+v, want one without any count", records)
 	}
@@ -870,7 +870,7 @@ func TestSeveralSPFRecordsHaveNoCount(t *testing.T) {
 	records = *newMockAnalyzer(map[string][]string{
 		"example.com":      {"v=spf1 include:_spf.example.net -all"},
 		"_spf.example.net": several,
-	}, nil).checkSPFRecords("example.com")
+	}, nil).checkSPFRecords("example.com", spfSession{})
 	if len(records) != 2 || records[1].DnsLookups != nil || records[1].VoidLookups != nil {
 		t.Fatalf("records = %+v, want the included one without any count", records)
 	}
@@ -902,7 +902,7 @@ func TestSPFTooManyLookups(t *testing.T) {
 		"_spf.example.net": {"v=spf1 a mx ptr exists:x.example.net a:mail.example.net ~all"},
 		"_spf.example.org": {"v=spf1 a mx mx:mx.example.org a:www.example.org ~all"},
 	}, nil)
-	records := analyzer.checkSPFRecords("example.com")
+	records := analyzer.checkSPFRecords("example.com", spfSession{})
 	if got := *(*records)[0].DnsLookups; got != 11 {
 		t.Fatalf("DnsLookups = %d, want 11", got)
 	}
@@ -927,7 +927,7 @@ func TestCountSPFLookupsOfAnIncludedRecord(t *testing.T) {
 		"example.com":      {"v=spf1 include:_spf.example.net -all"},
 		"_spf.example.net": {"v=spf1 include:_spf.example.org mx ~all"},
 		"_spf.example.org": {"v=spf1 a ~all"},
-	}, nil).checkSPFRecords("example.com")
+	}, nil).checkSPFRecords("example.com", spfSession{})
 
 	for _, want := range []struct {
 		domain  string
@@ -955,7 +955,7 @@ func TestSPFTenLookupsAreWithinTheLimit(t *testing.T) {
 		"_spf.example.net": {"v=spf1 a mx ptr exists:x.example.net ~all"},
 		"_spf.example.org": {"v=spf1 a mx mx:mx.example.org a:www.example.org ~all"},
 	}, nil)
-	records := analyzer.checkSPFRecords("example.com")
+	records := analyzer.checkSPFRecords("example.com", spfSession{})
 	if got := *(*records)[0].DnsLookups; got != 10 {
 		t.Fatalf("DnsLookups = %d, want 10", got)
 	}
@@ -975,7 +975,7 @@ func TestCheckSPFRecordsFollowsIncludesBeforeRedirect(t *testing.T) {
 		"example.org":      {"v=spf1 mx -all"},
 	}, nil)
 
-	records := analyzer.checkSPFRecords("example.com")
+	records := analyzer.checkSPFRecords("example.com", spfSession{})
 	var domains []string
 	for _, r := range *records {
 		domains = append(domains, *r.Domain)
@@ -1004,7 +1004,7 @@ func TestCheckSPFRecordsStopsAtAll(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			analyzer := newMockAnalyzer(map[string][]string{"example.com": {tt.record}}, nil)
 
-			records := analyzer.checkSPFRecords("example.com")
+			records := analyzer.checkSPFRecords("example.com", spfSession{})
 			if len(*records) != 1 {
 				t.Fatalf("records = %+v, want the record alone", *records)
 			}
@@ -1045,7 +1045,7 @@ func TestSPFScoreOfAnInvalidRecordThatRedirects(t *testing.T) {
 				"b.example.org": {"v=spf1 mx -all"},
 			}, nil)
 
-			records := analyzer.checkSPFRecords("example.com")
+			records := analyzer.checkSPFRecords("example.com", spfSession{})
 			score, issues := analyzer.calculateSPFScore(&model.DNSResults{FromDomain: "example.com", SpfRecords: records})
 			if score != 25 || len(issues) != 1 || issues[0].Type != model.IssueTypeSpfInvalid {
 				t.Errorf("score = %d, issues = %v, want 25 and spf_invalid: a sound target does not fix the record", score, issues)
@@ -1060,7 +1060,7 @@ func TestSPFScoreTakesTheIncludeNamedLikeAnIgnoredRedirectForAnInclude(t *testin
 		"_spf.example.org": {"v=spf1 ip4:192.0.2.1 ?all"},
 	}, nil)
 
-	records := analyzer.checkSPFRecords("example.com")
+	records := analyzer.checkSPFRecords("example.com", spfSession{})
 	score, issues := analyzer.calculateSPFScore(&model.DNSResults{FromDomain: "example.com", SpfRecords: records})
 	if score != 100 || len(issues) != 0 {
 		t.Errorf("score = %d, issues = %v, want the -all of the record to count", score, issues)
@@ -1073,10 +1073,38 @@ func TestSPFScoreTakesNoIncludeForTheRedirectTarget(t *testing.T) {
 		"_spf.example.net": {"v=spf1 a -all"},
 	}, nil)
 
-	results := &model.DNSResults{FromDomain: "example.com", SpfRecords: analyzer.checkSPFRecords("example.com")}
+	results := &model.DNSResults{FromDomain: "example.com", SpfRecords: analyzer.checkSPFRecords("example.com", spfSession{})}
 	score, issues := analyzer.calculateSPFScore(results)
 
 	if score == 100 || len(issues) == 0 {
 		t.Errorf("score = %d with issues %v, want the record itself scored, not its include's -all", score, issueTypes(issues))
+	}
+}
+
+// TestSPFMacroTargetIsNotLookedUp: without a message, a target asking for the
+// client or the sender names no domain, so nothing is known to be wrong with
+// it.
+func TestSPFMacroTargetIsNotLookedUp(t *testing.T) {
+	for _, record := range []string{
+		"v=spf1 include:%{i}._ip.%{h}._ehlo.%{d}._spf.example.net -all",
+		"v=spf1 redirect=%{o}._spf.example.net",
+	} {
+		t.Run(record, func(t *testing.T) {
+			resolver := &fakeResolver{txt: map[string][]string{"example.com": {record}}}
+			analyzer := newFakeAnalyzer(resolver)
+
+			records := analyzer.checkSPFRecords("example.com", spfSession{})
+			if len(*records) != 1 || len(resolver.queries) != 1 {
+				t.Fatalf("records = %+v after %v, want the record alone, looked up once", *records, resolver.queries)
+			}
+			if root := (*records)[0]; utils.Deref(root.DnsLookups) != 1 || !utils.Deref(root.DnsLookupsPartial) {
+				t.Errorf("DnsLookups = %d, partial = %v, want 1 and partial", utils.Deref(root.DnsLookups), utils.Deref(root.DnsLookupsPartial))
+			}
+
+			score, issues := analyzer.calculateSPFScore(&model.DNSResults{FromDomain: "example.com", SpfRecords: records})
+			if score != 100 || len(issues) != 0 {
+				t.Errorf("score = %d, issues = %v, want 100 and none", score, issueTypes(issues))
+			}
+		})
 	}
 }

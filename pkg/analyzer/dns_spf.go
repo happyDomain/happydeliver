@@ -34,9 +34,11 @@ import (
 	"git.happydns.org/happyDeliver/pkg/domainname"
 )
 
-// checkSPFRecords looks up and validates SPF records for a domain, including resolving include: directives
-func (d *DNSAnalyzer) checkSPFRecords(domain string) *[]model.SPFRecord {
-	walk := &spfWalk{byDomain: make(map[string]*spfNode)}
+// checkSPFRecords looks up and validates SPF records for a domain, including
+// resolving include: directives. session gives the macros of their targets a
+// value; it is zero without a message.
+func (d *DNSAnalyzer) checkSPFRecords(domain string, session spfSession) *[]model.SPFRecord {
+	walk := &spfWalk{session: session, byDomain: make(map[string]*spfNode)}
 	d.resolveSPFRecord(domain, walk, 0)
 
 	records := make([]model.SPFRecord, len(walk.nodes))
@@ -49,6 +51,7 @@ func (d *DNSAnalyzer) checkSPFRecords(domain string) *[]model.SPFRecord {
 // spfWalk is what one resolution of an SPF policy carries from record to
 // record.
 type spfWalk struct {
+	session spfSession
 	// nodes are the records to report, in the order they were reached.
 	nodes []*spfNode
 	// byDomain holds every domain looked up, lowercased: one included twice
@@ -110,8 +113,9 @@ func (c *spfCost) add(node *spfNode) {
 }
 
 // countVoidHosts counts the a, mx and exists mechanisms of the record of
-// domain whose lookup returns nothing. Those holding macros depend on the
-// message evaluated and are left out.
+// domain whose lookup returns nothing. Those holding macros are left out,
+// even when their value is known: an exists: naming the client is made to
+// return nothing for those not listed, which leaves nothing to fix.
 func (d *DNSAnalyzer) countVoidHosts(domain string, policy spfPolicy) (voids int) {
 	ctx, cancel := context.WithTimeout(context.Background(), d.Timeout)
 	defer cancel()
@@ -211,11 +215,20 @@ func (d *DNSAnalyzer) resolveSPFRecord(domain string, walk *spfWalk, depth int) 
 	// section 6.1), so the includes are evaluated all the same.
 	var cost spfCost
 	follow := func(target string) {
-		if target == "" {
+		// A target whose macros have no known value names no domain: looked
+		// up as written, it would be taken for a missing record.
+		name, known := walk.session.expand(target, domain)
+		if !known || name == "" {
 			cost.add(nil)
 			return
 		}
-		cost.add(d.resolveSPFRecord(target, walk, depth+1))
+		if hasSPFMacro(target) {
+			if node.record.MacroTargets == nil {
+				node.record.MacroTargets = &map[string]string{}
+			}
+			(*node.record.MacroTargets)[target] = name
+		}
+		cost.add(d.resolveSPFRecord(name, walk, depth+1))
 	}
 	if target := policy.redirect(); target != "" {
 		follow(target)
@@ -305,6 +318,9 @@ func spfPolicyIndex(records []model.SPFRecord) int {
 		target := parseSPF(*records[index].Record).redirect()
 		if target == "" {
 			break
+		}
+		if name, expanded := utils.Deref(records[index].MacroTargets)[target]; expanded {
+			target = name
 		}
 		// Targets come after the record naming them
 		next := slices.IndexFunc(records[index+1:], func(r model.SPFRecord) bool {
@@ -424,6 +440,18 @@ func (d *DNSAnalyzer) calculateSPFScore(results *model.DNSResults) (int, []model
 	qualifier := "?"
 	if mainSPF.AllQualifier != nil {
 		qualifier = string(*mainSPF.AllQualifier)
+	} else if mainSPF.Record != nil {
+		target := parseSPF(*mainSPF.Record).redirect()
+		name := utils.Deref(mainSPF.MacroTargets)[target]
+		reported := slices.ContainsFunc(*results.SpfRecords, func(r model.SPFRecord) bool {
+			return r.Domain != nil && strings.EqualFold(*r.Domain, name)
+		})
+		if hasSPFMacro(target) && !reported {
+			// The record it redirects to decides, and was not found out. One
+			// in the report would have been the main one, if it did not lead
+			// back here: such a loop decides nothing.
+			qualifier = ""
+		}
 	}
 	switch qualifier {
 	case "-":

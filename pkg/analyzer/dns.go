@@ -175,16 +175,20 @@ func (d *DNSAnalyzer) populateInboundHopResults(results *model.DNSResults, inbou
 //
 // inboundHop, as picked by InboundHop, provides the sender IP used for
 // PTR/FCrDNS verification and the announced HELO name. It may be nil.
-func (d *DNSAnalyzer) AnalyzeDNS(email *mailmsg.Message, headersResults *model.HeaderAnalysis, inboundHop *model.ReceivedHop) *model.DNSResults {
+//
+// The macros of the SPF records are given the values of the message only when
+// source says this instance received it: elsewhere the hop is a guess, and a
+// record made for another address would be looked up.
+func (d *DNSAnalyzer) AnalyzeDNS(email *mailmsg.Message, headersResults *model.HeaderAnalysis, inboundHop *model.ReceivedHop, source model.ReportSource) *model.DNSResults {
 	budget, cancel := newDNSBudget(context.Background())
 	defer cancel()
 
-	results := d.within(budget).analyzeDNS(email, headersResults, inboundHop)
+	results := d.within(budget).analyzeDNS(email, headersResults, inboundHop, source)
 	budget.report(results)
 	return results
 }
 
-func (d *DNSAnalyzer) analyzeDNS(email *mailmsg.Message, headersResults *model.HeaderAnalysis, inboundHop *model.ReceivedHop) *model.DNSResults {
+func (d *DNSAnalyzer) analyzeDNS(email *mailmsg.Message, headersResults *model.HeaderAnalysis, inboundHop *model.ReceivedHop, source model.ReportSource) *model.DNSResults {
 	// Extract domain from From address
 	if headersResults.DomainAlignment.FromDomain == nil || *headersResults.DomainAlignment.FromDomain == "" {
 		results := &model.DNSResults{
@@ -251,7 +255,18 @@ func (d *DNSAnalyzer) analyzeDNS(email *mailmsg.Message, headersResults *model.H
 
 	// Check SPF records (for Return-Path domain - this is the envelope sender)
 	// SPF validates the MAIL FROM command, which corresponds to Return-Path
-	results.SpfRecords = d.checkSPFRecords(spfDomain)
+	var session, heloSession spfSession
+	if source == model.ReportSourceReceived {
+		ip, helo := utils.Deref(results.SenderIp), utils.Deref(results.HeloHostname)
+		// Without an envelope sender, the policy of the From domain is read
+		// although no receiver evaluates it for this message: neither the
+		// client nor its HELO say anything about its macros
+		if rpDomain := utils.Deref(results.RpDomain); rpDomain != "" {
+			session = newSPFSession(ip, helo, mailmsg.LocalPart(email.ReturnPath), rpDomain)
+		}
+		heloSession = newSPFSession(ip, helo, "", helo)
+	}
+	results.SpfRecords = d.checkSPFRecords(spfDomain, session)
 
 	// Check whether the announced HELO hostname publishes a policy of its own,
 	// which lets receivers authenticate the HELO identity as well. Purely
@@ -261,7 +276,7 @@ func (d *DNSAnalyzer) analyzeDNS(email *mailmsg.Message, headersResults *model.H
 	// it the same way, lookup limit included.
 	if results.HeloHostname != nil {
 		if helo := heloLookupName(*results.HeloHostname); helo != "" {
-			results.HeloSpfRecords = d.checkSPFRecords(helo)
+			results.HeloSpfRecords = d.checkSPFRecords(helo, heloSession)
 		}
 	}
 
@@ -348,7 +363,7 @@ func (d *DNSAnalyzer) AnalyzeDomainOnly(domain string) *model.DNSResults {
 	addLookupFailure(results, failure)
 
 	// Check SPF records
-	results.SpfRecords = d.checkSPFRecords(domain)
+	results.SpfRecords = d.checkSPFRecords(domain, spfSession{})
 
 	// Verify the domain can receive replies/bounces (MX, with A/AAAA fallback)
 	results.ReturnOk = &model.ReturnOK{

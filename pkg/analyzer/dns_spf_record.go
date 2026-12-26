@@ -91,7 +91,11 @@ func parseSPFTerm(token string) spfTerm {
 
 	// ip6:2001:db8::/32 holds colons and slashes of its own
 	if term.separator == ':' && !strings.HasPrefix(term.name, "ip") {
-		term.value, _, _ = strings.Cut(term.value, "/")
+		// ... and a macro may hold a slash too
+		macros := strings.LastIndexByte(term.value, '}') + 1
+		if slash := strings.IndexByte(term.value[macros:], '/'); slash >= 0 {
+			term.value = term.value[:macros+slash]
+		}
 	}
 	return term
 }
@@ -102,12 +106,6 @@ func (t spfTerm) isModifier() bool {
 
 func (t spfTerm) isAll() bool {
 	return t.name == "all" && t.separator == 0
-}
-
-// hasSPFMacro tells whether the target of a term holds a macro: it then
-// depends on the message being evaluated.
-func hasSPFMacro(target string) bool {
-	return strings.Contains(target, "%")
 }
 
 // allQualifier returns the qualifier of the "all" mechanism, or nil when the
@@ -209,6 +207,9 @@ func (t spfTerm) validate() error {
 		if !spfModifierName.MatchString(t.name) {
 			return fmt.Errorf("invalid modifier name '%s'", t.token)
 		}
+		if t.name == "redirect" || t.name == "exp" {
+			return t.validateMacros()
+		}
 		return nil
 	}
 
@@ -230,6 +231,16 @@ func (t spfTerm) validate() error {
 	}
 	if !known {
 		return fmt.Errorf("unknown mechanism '%s'", t.token)
+	}
+	return t.validateMacros()
+}
+
+// validateMacros checks that every "%" of the target belongs to a macro or to
+// an escape. Any other is a syntax error, which fails the whole evaluation
+// with a permerror (RFC 7208 section 7.1).
+func (t spfTerm) validateMacros() error {
+	if hasSPFMacro(spfMacroSyntax.ReplaceAllString(t.value, "")) {
+		return fmt.Errorf("invalid macro in '%s'", t.token)
 	}
 	return nil
 }

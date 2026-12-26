@@ -361,7 +361,7 @@ func TestReceivedMailSkipsMailPolicies(t *testing.T) {
 		FromDomain:       utils.PtrTo("example.com"),
 		ReturnPathDomain: utils.PtrTo("example.com"),
 	}}
-	d.AnalyzeDNS(email, headers, &model.ReceivedHop{Ip: utils.PtrTo("192.0.2.10"), From: utils.PtrTo("mx.example.com")})
+	d.AnalyzeDNS(email, headers, &model.ReceivedHop{Ip: utils.PtrTo("192.0.2.10"), From: utils.PtrTo("mx.example.com")}, model.ReportSourceReceived)
 	d.AnalyzeDomainOnly("example.com")
 
 	for _, q := range f.queries {

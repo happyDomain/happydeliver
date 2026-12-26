@@ -90,8 +90,10 @@
             const value = rawValue || undefined;
 
             const nested = (childRole: Role) => {
-                if (!value || path.has(value.toLowerCase())) return undefined;
-                const child = byDomain.get(value.toLowerCase());
+                // A target holding macros is listed under the domain it stands for
+                const target = (value && record.macro_targets?.[value]) || value;
+                if (!target || path.has(target.toLowerCase())) return undefined;
+                const child = byDomain.get(target.toLowerCase());
                 return child ? buildNode(child, childRole, byDomain, path, reached) : undefined;
             };
 

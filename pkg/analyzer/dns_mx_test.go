@@ -173,7 +173,7 @@ func TestReceivedMailNullMXReturnPath(t *testing.T) {
 	results := d.AnalyzeDNS(email, &model.HeaderAnalysis{DomainAlignment: &model.DomainAlignment{
 		FromDomain:       utils.PtrTo("example.com"),
 		ReturnPathDomain: utils.PtrTo("bounces.example.net"),
-	}}, nil)
+	}}, nil, model.ReportSourceReceived)
 	d.CalculateDNSScore(results, "")
 
 	if results.ReturnOk.ReturnPath.Status != returnOKStatusFail {
