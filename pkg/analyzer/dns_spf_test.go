@@ -31,9 +31,24 @@ import (
 	"git.happydns.org/happyDeliver/internal/utils"
 )
 
-// TestValidateSPF exercises validateSPF (and the isValidSPFMechanism check
-// it applies to every token). A record is valid when: it starts with the
-// literal "v=spf1"; every subsequent whitespace-separated token, after
+func TestIsSPFRecord(t *testing.T) {
+	for record, want := range map[string]bool{
+		"v=spf1":                               true,
+		"V=SPF1 -all":                          true,
+		"v=spf10 mx -all":                      false,
+		"v=spf2 include:_spf.example.com -all": false,
+		"include:_spf.example.com -all":        false,
+		"":                                     false,
+	} {
+		if got := isSPFRecord(record); got != want {
+			t.Errorf("isSPFRecord(%q) = %v, want %v", record, got, want)
+		}
+	}
+}
+
+// TestValidateSPF exercises spfPolicy.validate (and the spfTerm.validate check
+// it applies to every term). A record is valid when: every
+// whitespace-separated token following its version, after
 // stripping an optional qualifier prefix (+, -, ~, ?), is either a known
 // standalone mechanism ("all", "a", "mx", "ptr"), a known mechanism with a
 // ":" or "/" value ("include:_spf.example.com", "ip4:192.0.2.0/24"), or a
@@ -117,12 +132,6 @@ func TestValidateSPF(t *testing.T) {
 			expectError: false,
 		},
 		{
-			name:        "Invalid SPF - a longer version",
-			record:      "v=spf10 mx -all",
-			expectError: true,
-			errorMsg:    "must start with 'v=spf1'",
-		},
-		{
 			name:        "Valid SPF with networks",
 			record:      "v=spf1 ip4:192.0.2.0/24 ip6:2001:db8::/32 ip6:2001:db8::1 -all",
 			expectError: false,
@@ -193,22 +202,23 @@ func TestValidateSPF(t *testing.T) {
 			expectError: false,
 		},
 		{
-			name:        "Invalid SPF - no version",
-			record:      "include:_spf.example.com -all",
+			// The Kelvin sign takes three bytes, its lowercase k only one
+			name:        "Invalid SPF - a name shorter once lowercased",
+			record:      "v=spf1 \u212a:example.com -all",
 			expectError: true,
-			errorMsg:    "must start with 'v=spf1'",
+			errorMsg:    "unknown mechanism",
+		},
+		{
+			name:        "Invalid SPF - a name that is not UTF-8",
+			record:      "v=spf1 \xff:example.com -all",
+			expectError: true,
+			errorMsg:    "unknown mechanism",
 		},
 		{
 			name:        "Invalid SPF - no all mechanism or redirect",
 			record:      "v=spf1 include:_spf.example.com",
 			expectError: true,
 			errorMsg:    "should end with an 'all' mechanism",
-		},
-		{
-			name:        "Invalid SPF - wrong version",
-			record:      "v=spf2 include:_spf.example.com -all",
-			expectError: true,
-			errorMsg:    "must start with 'v=spf1'",
 		},
 		{
 			name:        "Invalid SPF - include= instead of include:",
@@ -277,21 +287,19 @@ func TestValidateSPF(t *testing.T) {
 		},
 	}
 
-	analyzer := NewDNSAnalyzer(5*time.Second, nil)
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Test as main record (isMainRecord = true) since these tests check overall SPF validity
-			err := analyzer.validateSPF(tt.record, true)
+			err := parseSPF(tt.record).validate(true)
 			if tt.expectError {
 				if err == nil {
-					t.Errorf("validateSPF(%q) expected error but got nil", tt.record)
+					t.Errorf("validate(%q) expected error but got nil", tt.record)
 				} else if tt.errorMsg != "" && !strings.Contains(err.Error(), tt.errorMsg) {
-					t.Errorf("validateSPF(%q) error = %q, want error containing %q", tt.record, err.Error(), tt.errorMsg)
+					t.Errorf("validate(%q) error = %q, want error containing %q", tt.record, err.Error(), tt.errorMsg)
 				}
 			} else {
 				if err != nil {
-					t.Errorf("validateSPF(%q) unexpected error: %v", tt.record, err)
+					t.Errorf("validate(%q) unexpected error: %v", tt.record, err)
 				}
 			}
 		})
@@ -346,27 +354,25 @@ func TestValidateSPF_IncludedRecords(t *testing.T) {
 		},
 	}
 
-	analyzer := NewDNSAnalyzer(5*time.Second, nil)
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := analyzer.validateSPF(tt.record, tt.isMainRecord)
+			err := parseSPF(tt.record).validate(tt.isMainRecord)
 			if tt.expectError {
 				if err == nil {
-					t.Errorf("validateSPF(%q, isMainRecord=%v) expected error but got nil", tt.record, tt.isMainRecord)
+					t.Errorf("validate(%q, isMainRecord=%v) expected error but got nil", tt.record, tt.isMainRecord)
 				} else if tt.errorMsg != "" && !strings.Contains(err.Error(), tt.errorMsg) {
-					t.Errorf("validateSPF(%q, isMainRecord=%v) error = %q, want error containing %q", tt.record, tt.isMainRecord, err.Error(), tt.errorMsg)
+					t.Errorf("validate(%q, isMainRecord=%v) error = %q, want error containing %q", tt.record, tt.isMainRecord, err.Error(), tt.errorMsg)
 				}
 			} else {
 				if err != nil {
-					t.Errorf("validateSPF(%q, isMainRecord=%v) unexpected error: %v", tt.record, tt.isMainRecord, err)
+					t.Errorf("validate(%q, isMainRecord=%v) unexpected error: %v", tt.record, tt.isMainRecord, err)
 				}
 			}
 		})
 	}
 }
 
-func TestExtractSPFAllQualifier(t *testing.T) {
+func TestSPFAllQualifier(t *testing.T) {
 	tests := []struct {
 		name   string
 		record string
@@ -385,17 +391,17 @@ func TestExtractSPFAllQualifier(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := ""
-			if q := extractSPFAllQualifier(tt.record); q != nil {
+			if q := parseSPF(tt.record).allQualifier(); q != nil {
 				got = string(*q)
 			}
 			if got != tt.want {
-				t.Errorf("extractSPFAllQualifier(%q) = %q, want %q", tt.record, got, tt.want)
+				t.Errorf("allQualifier(%q) = %q, want %q", tt.record, got, tt.want)
 			}
 		})
 	}
 }
 
-func TestExtractSPFRedirect(t *testing.T) {
+func TestSPFRedirect(t *testing.T) {
 	tests := []struct {
 		name             string
 		record           string
@@ -428,13 +434,11 @@ func TestExtractSPFRedirect(t *testing.T) {
 		},
 	}
 
-	analyzer := NewDNSAnalyzer(5*time.Second, nil)
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := analyzer.extractSPFRedirect(tt.record)
+			result := parseSPF(tt.record).redirect()
 			if result != tt.expectedRedirect {
-				t.Errorf("extractSPFRedirect(%q) = %q, want %q", tt.record, result, tt.expectedRedirect)
+				t.Errorf("redirect(%q) = %q, want %q", tt.record, result, tt.expectedRedirect)
 			}
 		})
 	}
@@ -797,6 +801,11 @@ func TestCountSPFLookups(t *testing.T) {
 			wantLookups: 4,
 		},
 		{
+			name:        "nothing after all is evaluated",
+			txt:         map[string][]string{"example.com": {"v=spf1 mx -all a exists:x.example.com include:_spf.example.org"}},
+			wantLookups: 1,
+		},
+		{
 			name: "a macro target cannot be followed",
 			txt: map[string][]string{
 				"example.com": {"v=spf1 include:%{d}._spf.example.net -all"},
@@ -831,18 +840,42 @@ func TestCountSPFLookups(t *testing.T) {
 	}
 }
 
-func TestCountSPFLookupsStopsAtAll(t *testing.T) {
-	records := []model.SPFRecord{
-		{Domain: utils.PtrTo("example.com"), Record: utils.PtrTo("v=spf1 mx -all a exists:x.example.com include:_spf.example.org")},
+func TestCheckSPFRecordsListsADomainOnceWhateverItsCase(t *testing.T) {
+	records := newMockAnalyzer(map[string][]string{
+		"example.com":      {"v=spf1 include:_spf.example.net include:_SPF.Example.NET -all"},
+		"_spf.example.net": {"v=spf1 mx ~all"},
+		"_SPF.Example.NET": {"v=spf1 mx ~all"},
+	}, nil).checkSPFRecords("example.com")
+
+	var domains []string
+	for _, r := range *records {
+		domains = append(domains, utils.Deref(r.Domain))
+	}
+	if want := []string{"example.com", "_spf.example.net"}; !slices.Equal(domains, want) {
+		t.Errorf("domains = %v, want %v", domains, want)
+	}
+}
+
+// TestSeveralSPFRecordsHaveNoCount: receivers stop with a permerror before
+// evaluating any of them.
+func TestSeveralSPFRecordsHaveNoCount(t *testing.T) {
+	several := []string{"v=spf1 mx -all", "v=spf1 a mx -all"}
+
+	records := *newMockAnalyzer(map[string][]string{"example.com": several}, nil).checkSPFRecords("example.com")
+	if len(records) != 1 || records[0].DnsLookups != nil || records[0].VoidLookups != nil {
+		t.Errorf("records = %+v, want one without any count", records)
 	}
 
-	countSPFLookups(records)
-
-	if got := utils.Deref(records[0].DnsLookups); got != 1 {
-		t.Errorf("DnsLookups = %d, want 1: nothing after all is evaluated", got)
+	// A record including them only knows the cost of the include itself
+	records = *newMockAnalyzer(map[string][]string{
+		"example.com":      {"v=spf1 include:_spf.example.net -all"},
+		"_spf.example.net": several,
+	}, nil).checkSPFRecords("example.com")
+	if len(records) != 2 || records[1].DnsLookups != nil || records[1].VoidLookups != nil {
+		t.Fatalf("records = %+v, want the included one without any count", records)
 	}
-	if records[0].DnsLookupsPartial != nil {
-		t.Errorf("DnsLookupsPartial = %v, want nil", *records[0].DnsLookupsPartial)
+	if utils.Deref(records[0].DnsLookups) != 1 || !utils.Deref(records[0].DnsLookupsPartial) {
+		t.Errorf("DnsLookups = %d, partial = %v, want 1 and partial", utils.Deref(records[0].DnsLookups), utils.Deref(records[0].DnsLookupsPartial))
 	}
 }
 
@@ -971,7 +1004,7 @@ func TestCheckSPFRecordsStopsAtAll(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			analyzer := newMockAnalyzer(map[string][]string{"example.com": {tt.record}}, nil)
 
-			records := analyzer.resolveSPFRecords("example.com", &spfWalk{visited: map[string]bool{}, void: map[string]bool{}}, 0, true)
+			records := analyzer.checkSPFRecords("example.com")
 			if len(*records) != 1 {
 				t.Fatalf("records = %+v, want the record alone", *records)
 			}
@@ -984,11 +1017,14 @@ func TestCheckSPFRecordsStopsAtAll(t *testing.T) {
 	}
 }
 
-func TestExtractSPFIncludes(t *testing.T) {
-	got := (&DNSAnalyzer{}).extractSPFIncludes("v=spf1 INCLUDE:a.example.com ~include:b.example.com x-note=include:c.example.com -all include:d.example.com")
-	want := []string{"a.example.com", "b.example.com"}
+func TestSPFEvaluatedTerms(t *testing.T) {
+	var got []string
+	for _, term := range parseSPF("v=spf1 INCLUDE:a.example.com ~include:b.example.com x-note=include:c.example.com -all include:d.example.com").evaluated() {
+		got = append(got, term.name+" "+term.value)
+	}
+	want := []string{"include a.example.com", "include b.example.com"}
 	if !slices.Equal(got, want) {
-		t.Errorf("extractSPFIncludes = %v, want %v", got, want)
+		t.Errorf("evaluated = %v, want %v", got, want)
 	}
 }
 
@@ -1009,7 +1045,7 @@ func TestSPFScoreOfAnInvalidRecordThatRedirects(t *testing.T) {
 				"b.example.org": {"v=spf1 mx -all"},
 			}, nil)
 
-			records := analyzer.resolveSPFRecords("example.com", &spfWalk{visited: map[string]bool{}, void: map[string]bool{}}, 0, true)
+			records := analyzer.checkSPFRecords("example.com")
 			score, issues := analyzer.calculateSPFScore(&model.DNSResults{FromDomain: "example.com", SpfRecords: records})
 			if score != 25 || len(issues) != 1 || issues[0].Type != model.IssueTypeSpfInvalid {
 				t.Errorf("score = %d, issues = %v, want 25 and spf_invalid: a sound target does not fix the record", score, issues)
@@ -1021,10 +1057,10 @@ func TestSPFScoreOfAnInvalidRecordThatRedirects(t *testing.T) {
 func TestSPFScoreTakesTheIncludeNamedLikeAnIgnoredRedirectForAnInclude(t *testing.T) {
 	analyzer := newMockAnalyzer(map[string][]string{
 		"example.com":      {"v=spf1 include:_spf.example.org redirect=_spf.example.org -all"},
-		"_spf.example.org": {"v=spf1 mx ?all"},
+		"_spf.example.org": {"v=spf1 ip4:192.0.2.1 ?all"},
 	}, nil)
 
-	records := analyzer.resolveSPFRecords("example.com", &spfWalk{visited: map[string]bool{}, void: map[string]bool{}}, 0, true)
+	records := analyzer.checkSPFRecords("example.com")
 	score, issues := analyzer.calculateSPFScore(&model.DNSResults{FromDomain: "example.com", SpfRecords: records})
 	if score != 100 || len(issues) != 0 {
 		t.Errorf("score = %d, issues = %v, want the -all of the record to count", score, issues)

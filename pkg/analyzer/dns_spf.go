@@ -26,9 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/netip"
-	"regexp"
-	"strconv"
+	"slices"
 	"strings"
 
 	"git.happydns.org/happyDeliver/internal/model"
@@ -38,21 +36,47 @@ import (
 
 // checkSPFRecords looks up and validates SPF records for a domain, including resolving include: directives
 func (d *DNSAnalyzer) checkSPFRecords(domain string) *[]model.SPFRecord {
-	walk := &spfWalk{visited: make(map[string]bool), void: make(map[string]bool)}
-	records := d.resolveSPFRecords(domain, walk, 0, true)
-	if records != nil {
-		countSPFLookups(*records)
+	walk := &spfWalk{byDomain: make(map[string]*spfNode)}
+	d.resolveSPFRecord(domain, walk, 0)
+
+	records := make([]model.SPFRecord, len(walk.nodes))
+	for i, node := range walk.nodes {
+		records[i] = node.record
 	}
-	return records
+	return &records
 }
 
 // spfWalk is what one resolution of an SPF policy carries from record to
-// record: the domains already fetched, and those whose TXT lookup came back
-// void.
+// record.
 type spfWalk struct {
-	visited map[string]bool
-	void    map[string]bool
+	// nodes are the records to report, in the order they were reached.
+	nodes []*spfNode
+	// byDomain holds every domain looked up, lowercased: one included twice
+	// is only fetched once.
+	byDomain map[string]*spfNode
 }
+
+// spfNode is a domain the resolution went through.
+type spfNode struct {
+	record model.SPFRecord
+	// void tells that the TXT lookup came back with no answer.
+	void bool
+	cost spfCost
+}
+
+// spfCost is how many DNS lookups a receiver goes through to evaluate a record
+// when nothing matches, those it leads to included: the worst case, the one
+// the limits are about.
+type spfCost struct {
+	lookups int
+	voids   int
+	// partial tells that some target could not be followed.
+	partial bool
+}
+
+// spfLookupLimit is how many DNS-querying terms one SPF evaluation may go
+// through before receivers give up with a permerror (RFC 7208 section 4.6.4).
+const spfLookupLimit = 10
 
 // spfVoidLookupLimit is how many lookups returning nothing receivers put up
 // with before failing the evaluation with a permerror (RFC 7208 section
@@ -69,360 +93,155 @@ func isVoidAnswer(err error, answers int) bool {
 	return answers == 0
 }
 
-// countOwnVoidLookups counts the void lookups the terms of record cost by
-// themselves: the a, mx and exists mechanisms it resolves, and the include
-// and redirect targets the walk found void. Terms holding macros depend on
-// the message evaluated and are left out.
-func (d *DNSAnalyzer) countOwnVoidLookups(domain, record string, walk *spfWalk) int {
+// add counts a lookup leading to the record of node, nil when it could not be
+// followed.
+func (c *spfCost) add(node *spfNode) {
+	c.lookups++
+	if node == nil {
+		c.partial = true
+		return
+	}
+	if node.void {
+		c.voids++
+	}
+	c.lookups += node.cost.lookups
+	c.voids += node.cost.voids
+	c.partial = c.partial || node.cost.partial
+}
+
+// countVoidHosts counts the a, mx and exists mechanisms of the record of
+// domain whose lookup returns nothing. Those holding macros depend on the
+// message evaluated and are left out.
+func (d *DNSAnalyzer) countVoidHosts(domain string, policy spfPolicy) (voids int) {
 	ctx, cancel := context.WithTimeout(context.Background(), d.Timeout)
 	defer cancel()
 
-	voids := 0
-	hasAll := false
-	redirect := ""
-	for _, token := range strings.Fields(record)[1:] {
-		name, value, modifier := splitSPFTerm(strings.TrimLeft(token, "+-~?"))
-		if strings.Contains(value, "%") {
+	for _, term := range policy.evaluated() {
+		if hasSPFMacro(term.value) {
 			continue
 		}
-		target := value
-		if target == "" {
+		target := term.value
+		if term.separator != ':' || target == "" {
 			target = domain
 		}
-		switch {
-		case modifier && name == "redirect":
-			redirect = value
-		case modifier:
-		case name == "all":
-			// Evaluation never goes past it
-			hasAll = true
-		case hasAll:
-		case name == "include":
-			if walk.void[strings.ToLower(value)] {
-				voids++
-			}
-		case name == "a", name == "exists":
+
+		void := false
+		switch term.name {
+		case "a", "exists":
 			addrs, err := d.resolver.LookupHost(ctx, target)
-			if isVoidAnswer(err, len(addrs)) {
-				voids++
-			}
-		case name == "mx":
+			void = isVoidAnswer(err, len(addrs))
+		case "mx":
 			mxs, err := d.resolver.LookupMX(ctx, target)
-			if isVoidAnswer(err, len(mxs)) {
-				voids++
-			}
+			void = isVoidAnswer(err, len(mxs))
 		}
-	}
-	if redirect != "" && !hasAll && walk.void[strings.ToLower(redirect)] {
-		voids++
+		if void {
+			voids++
+		}
 	}
 	return voids
 }
 
-// spfLookupLimit is how many DNS-querying terms one SPF evaluation may go
-// through before receivers give up with a permerror (RFC 7208 section 4.6.4).
-const spfLookupLimit = 10
-
-// countSPFLookups fills in, on every record, how many DNS lookups a receiver
-// goes through to evaluate it when nothing matches: the worst case, the one
-// the limit is about. The records already fetched are all it takes, since
-// every term that costs a lookup is written in them; a domain included
-// twice is only fetched once, but counted each time it is included.
-func countSPFLookups(records []model.SPFRecord) {
-	byDomain := make(map[string]int, len(records))
-	for i, r := range records {
-		if r.Domain == nil {
-			continue
-		}
-		if _, seen := byDomain[strings.ToLower(*r.Domain)]; !seen {
-			byDomain[strings.ToLower(*r.Domain)] = i
-		}
-	}
-
-	type tally struct {
-		lookups int
-		voids   int
-		partial bool
-	}
-	memo := make(map[int]tally, len(records))
-
-	// Void lookups were counted record by record during the resolution;
-	// each record now carries those of what it leads to as well.
-	ownVoids := make([]int, len(records))
-	for i, r := range records {
-		ownVoids[i] = utils.Deref(r.VoidLookups)
-	}
-
-	var count func(i int, path map[int]bool) tally
-	count = func(i int, path map[int]bool) tally {
-		if t, done := memo[i]; done {
-			return t
-		}
-		if records[i].Record == nil {
-			// What the record would have cost is unknown
-			return tally{partial: true}
-		}
-
-		path[i] = true
-		defer delete(path, i)
-
-		var t tally
-		follow := func(target string) {
-			j, known := byDomain[strings.ToLower(target)]
-			switch {
-			case strings.Contains(target, "%"):
-				// A macro: the name depends on the message being evaluated
-				t.partial = true
-			case !known || path[j]:
-				t.partial = true
-			default:
-				sub := count(j, path)
-				t.lookups += sub.lookups
-				t.voids += sub.voids
-				t.partial = t.partial || sub.partial
-			}
-		}
-		t.voids += ownVoids[i]
-
-		hasAll := false
-		redirect := ""
-		for _, token := range spfTerms(*records[i].Record) {
-			name, value, modifier := splitSPFTerm(strings.TrimLeft(token, "+-~?"))
-			switch {
-			case modifier && name == "redirect":
-				redirect = value
-			case modifier:
-			case name == "include":
-				t.lookups++
-				follow(value)
-			case name == "a", name == "mx", name == "ptr", name == "exists":
-				t.lookups++
-			case name == "all":
-				hasAll = true
-			}
-			if hasAll {
-				// Evaluation never gets past it: what follows costs nothing
-				break
-			}
-		}
-		// redirect is ignored when the record has an all mechanism anywhere
-		// (RFC 7208 section 6.1)
-		if redirect != "" && !hasAll {
-			t.lookups++
-			follow(redirect)
-		}
-
-		memo[i] = t
-		return t
-	}
-
-	for i := range records {
-		t := count(i, map[int]bool{})
-		if records[i].Record == nil {
-			continue
-		}
-		records[i].DnsLookups = utils.PtrTo(t.lookups)
-		if records[i].VoidLookups != nil || t.voids > 0 {
-			records[i].VoidLookups = utils.PtrTo(t.voids)
-		}
-		if t.partial {
-			records[i].DnsLookupsPartial = utils.PtrTo(true)
-		}
-	}
-}
-
-// spfHasMechanism tells whether record holds the named mechanism, with any
-// qualifier and value.
-func spfHasMechanism(record, mechanism string) bool {
-	for _, token := range strings.Fields(record)[1:] {
-		name, _, modifier := splitSPFTerm(strings.TrimLeft(token, "+-~?"))
-		if !modifier && name == mechanism {
-			return true
-		}
-	}
-	return false
-}
-
-// splitSPFTerm splits an SPF term, its qualifier removed, into its name and
-// its value, telling a modifier (name=value) from a mechanism (name:value,
-// name/cidr). The name is lowercased.
-func splitSPFTerm(term string) (name, value string, modifier bool) {
-	end := strings.IndexAny(term, ":=/")
-	if end == -1 {
-		return strings.ToLower(term), "", false
-	}
-	name = strings.ToLower(term[:end])
-	switch term[end] {
-	case '=':
-		return name, term[end+1:], true
-	case ':':
-		value, _, _ = strings.Cut(term[end+1:], "/")
-		if strings.HasPrefix(name, "ip") {
-			// ip6:2001:db8::/32 holds colons and slashes of its own
-			value = term[end+1:]
-		}
-		return name, value, false
-	}
-	return name, "", false
-}
-
-// resolveSPFRecords recursively resolves SPF records including include: directives
-// isMainRecord indicates if this is the primary domain's record (not an included one)
-func (d *DNSAnalyzer) resolveSPFRecords(domain string, walk *spfWalk, depth int, isMainRecord bool) *[]model.SPFRecord {
+// resolveSPFRecord looks up the SPF record of domain and adds it to walk, then
+// those it redirects to and includes. A depth of 0 is the primary domain's
+// record, not an included one. A domain already gone through is returned as it
+// stands.
+func (d *DNSAnalyzer) resolveSPFRecord(domain string, walk *spfWalk, depth int) *spfNode {
 	const maxDepth = 10 // Prevent infinite recursion
 
+	// Until it is resolved, what a record costs is unknown: one leading back
+	// to itself finds it so.
+	node := &spfNode{record: model.SPFRecord{Domain: &domain}, cost: spfCost{partial: true}}
+
 	if depth > maxDepth {
-		return &[]model.SPFRecord{
-			{
-				Domain: &domain,
-				Valid:  false,
-				Error:  utils.PtrTo("Maximum SPF include depth exceeded"),
-			},
-		}
+		node.record.Error = utils.PtrTo("Maximum SPF include depth exceeded")
+		walk.nodes = append(walk.nodes, node)
+		return node
 	}
 
 	// Prevent circular references
-	if walk.visited[domain] {
-		return &[]model.SPFRecord{}
+	key := strings.ToLower(domain)
+	if seen := walk.byDomain[key]; seen != nil {
+		return seen
 	}
-	walk.visited[domain] = true
+	walk.byDomain[key] = node
 
 	ctx, cancel := context.WithTimeout(context.Background(), d.Timeout)
 	defer cancel()
 
 	txtRecords, err := d.resolver.LookupTXT(ctx, domain)
-	if isVoidAnswer(err, len(txtRecords)) {
-		walk.void[strings.ToLower(domain)] = true
+	node.void = isVoidAnswer(err, len(txtRecords))
+	if errors.Is(err, errDNSBudget) && depth > 0 {
+		// Left out of the report: an entry would have the record charged for
+		// it, and there may be thousands of them.
+		return node
 	}
-	if errors.Is(err, errDNSBudget) && !isMainRecord {
-		// Left out, countSPFLookups takes it for a target not followed. An
-		// entry would have the record charged for it, and there may be
-		// thousands of them.
-		return nil
-	}
+	walk.nodes = append(walk.nodes, node)
 	if err != nil {
-		return &[]model.SPFRecord{
-			{
-				Domain: &domain,
-				Valid:  false,
-				Error:  utils.PtrTo(fmt.Sprintf("Failed to lookup TXT records: %s", formatDNSError(err))),
-			},
-		}
+		node.record.Error = utils.PtrTo(fmt.Sprintf("Failed to lookup TXT records: %s", formatDNSError(err)))
+		return node
 	}
 
 	// Find SPF record (starts with "v=spf1")
-	var spfRecord string
 	spfCount := 0
 	for _, txt := range txtRecords {
 		if isSPFRecord(txt) {
-			spfRecord = txt
+			node.record.Record = &txt
 			spfCount++
 		}
 	}
-
 	if spfCount == 0 {
-		return &[]model.SPFRecord{
-			{
-				Domain: &domain,
-				Valid:  false,
-				Error:  utils.PtrTo(noSPFRecordError(txtRecords)),
-			},
-		}
+		node.record.Error = utils.PtrTo(noSPFRecordError(txtRecords))
+		return node
 	}
-
-	var results []model.SPFRecord
 
 	if spfCount > 1 {
-		results = append(results, model.SPFRecord{
-			Domain: &domain,
-			Record: &spfRecord,
-			Valid:  false,
-			Error:  utils.PtrTo("Multiple SPF records found (RFC violation)"),
-		})
-		return &results
+		node.record.Error = utils.PtrTo("Multiple SPF records found (RFC violation)")
+		return node
 	}
 
-	// Basic validation
-	validationErr := d.validateSPF(spfRecord, isMainRecord)
-
-	// Extract the "all" mechanism qualifier
-	var allQualifier *model.SPFRecordAllQualifier
-	var errMsg *string
-
-	if validationErr != nil {
-		errMsg = utils.PtrTo(validationErr.Error())
+	policy := parseSPF(*node.record.Record)
+	if err := policy.validate(depth == 0); err != nil {
+		node.record.Error = utils.PtrTo(err.Error())
 	} else {
-		allQualifier = extractSPFAllQualifier(spfRecord)
+		node.record.Valid = true
+		node.record.AllQualifier = policy.allQualifier()
 	}
-
-	results = append(results, model.SPFRecord{
-		Domain:       &domain,
-		Record:       &spfRecord,
-		Valid:        validationErr == nil,
-		AllQualifier: allQualifier,
-		Error:        errMsg,
-	})
 
 	// redirect= only applies once every mechanism failed to match (RFC 7208
-	// section 6.1), so the includes before it are evaluated all the same. Its
-	// target still comes right after this record: the scoring reads it there.
-	// With an all mechanism in the record, it is never reached.
-	redirectDomain := d.extractSPFRedirect(spfRecord)
-	if redirectDomain != "" && extractSPFAllQualifier(spfRecord) == nil {
-		redirectRecords := d.resolveSPFRecords(redirectDomain, walk, depth+1, false)
-		if redirectRecords != nil {
-			results = append(results, *redirectRecords...)
+	// section 6.1), so the includes are evaluated all the same.
+	var cost spfCost
+	follow := func(target string) {
+		if target == "" {
+			cost.add(nil)
+			return
+		}
+		cost.add(d.resolveSPFRecord(target, walk, depth+1))
+	}
+	if target := policy.redirect(); target != "" {
+		follow(target)
+	}
+	for _, term := range policy.evaluated() {
+		switch term.name {
+		case "include":
+			follow(term.value)
+		case "a", "mx", "ptr", "exists":
+			cost.lookups++
 		}
 	}
+	cost.voids += d.countVoidHosts(domain, policy)
 
-	// Extract and resolve include: directives
-	includes := d.extractSPFIncludes(spfRecord)
-	for _, includeDomain := range includes {
-		includedRecords := d.resolveSPFRecords(includeDomain, walk, depth+1, false)
-		if includedRecords != nil {
-			results = append(results, *includedRecords...)
-		}
-	}
-
-	// What this record costs in void lookups by itself, once its targets
-	// were fetched; countSPFLookups adds those of the records it leads to.
-	results[0].VoidLookups = utils.PtrTo(d.countOwnVoidLookups(domain, spfRecord, walk))
-
-	return &results
+	node.setCost(cost)
+	return node
 }
 
-// extractSPFAllQualifier returns the qualifier of the record's "all" mechanism,
-// or nil when the record has no such mechanism. It may stand anywhere: exp= and
-// other modifiers often follow it, and whatever follows it is never evaluated.
-func extractSPFAllQualifier(record string) *model.SPFRecordAllQualifier {
-	for _, term := range spfTerms(record) {
-		mechanism := strings.TrimLeft(term, "+-~?")
-		if !strings.EqualFold(mechanism, "all") {
-			continue
-		}
-		if qualifier := strings.TrimSuffix(term, mechanism); qualifier != "" {
-			return utils.PtrTo(model.SPFRecordAllQualifier(qualifier[:1]))
-		}
-		// Implicit + qualifier (default)
-		return utils.PtrTo(model.SPFRecordAllQualifier("+"))
+// setCost records what evaluating the record of the node takes.
+func (n *spfNode) setCost(cost spfCost) {
+	n.cost = cost
+	n.record.DnsLookups = &n.cost.lookups
+	n.record.VoidLookups = &n.cost.voids
+	if cost.partial {
+		n.record.DnsLookupsPartial = utils.PtrTo(true)
 	}
-	return nil
-}
-
-// isSPFRecord reports whether a TXT record is an SPF one: its first term is
-// the version, whatever its case, and nothing longer such as v=spf10.
-func isSPFRecord(txt string) bool {
-	fields := strings.Fields(txt)
-	return len(fields) > 0 && strings.EqualFold(fields[0], "v=spf1")
-}
-
-// spfTerms returns the terms of a record, its version left out.
-func spfTerms(record string) []string {
-	fields := strings.Fields(record)
-	if len(fields) == 0 {
-		return nil
-	}
-	return fields[1:]
 }
 
 // heloLookupName normalizes the hostname announced at HELO/EHLO into a name that
@@ -473,165 +292,30 @@ func noSPFRecordError(txtRecords []string) string {
 	return "No SPF record found"
 }
 
-// extractSPFIncludes extracts the include: domains evaluation can reach in an
-// SPF record: it never gets past the all mechanism.
-func (d *DNSAnalyzer) extractSPFIncludes(record string) []string {
-	var includes []string
-	for _, term := range spfTerms(record) {
-		name, value, modifier := splitSPFTerm(strings.TrimLeft(term, "+-~?"))
-		switch {
-		case modifier:
-		case name == "all":
-			return includes
-		case name == "include" && value != "":
-			includes = append(includes, value)
+// spfPolicyIndex returns the position of the record whose all mechanism
+// decides for the domain.
+//
+// The report is all the scoring has, and it does not tell which record a
+// redirect= leads to: only the record itself does. When the target is not in
+// the report, the search stops there, as any other record, such as an include,
+// is no policy for the domain.
+func spfPolicyIndex(records []model.SPFRecord) int {
+	index := 0
+	for records[index].Valid && records[index].Record != nil {
+		target := parseSPF(*records[index].Record).redirect()
+		if target == "" {
+			break
 		}
-	}
-	return includes
-}
-
-// extractSPFRedirect extracts the redirect= domain from an SPF record
-// The redirect= modifier replaces the current domain's SPF policy with that of the target domain
-func (d *DNSAnalyzer) extractSPFRedirect(record string) string {
-	re := regexp.MustCompile(`(?i)redirect=([^\s]+)`)
-	matches := re.FindStringSubmatch(record)
-	if len(matches) > 1 {
-		return matches[1]
-	}
-	return ""
-}
-
-// spfModifierName is the shape of a modifier's name (RFC 7208 section 12).
-var spfModifierName = regexp.MustCompile(`^[a-z][a-z0-9_.-]*$`)
-
-// isValidSPFMechanism checks if a token is a valid SPF mechanism or modifier
-func (d *DNSAnalyzer) isValidSPFMechanism(token string) error {
-	// Remove qualifier prefix if present (+, -, ~, ?); names ignore case
-	mechanism := strings.ToLower(strings.TrimLeft(token, "+-~?"))
-
-	// Check if it's a modifier (name=value)
-	if name, _, modifier := splitSPFTerm(mechanism); modifier {
-		// Check if it's a common mistake (using = instead of :)
-		knownMechanisms := []string{"include", "a", "mx", "ptr", "exists"}
-		for _, known := range knownMechanisms {
-			if name == known {
-				return fmt.Errorf("invalid syntax '%s': mechanism '%s' should use ':' not '='", token, name)
-			}
+		// Targets come after the record naming them
+		next := slices.IndexFunc(records[index+1:], func(r model.SPFRecord) bool {
+			return r.Domain != nil && strings.EqualFold(*r.Domain, target)
+		})
+		if next < 0 {
+			break
 		}
-
-		// Receivers ignore the modifiers they do not know (RFC 7208 section
-		// 6): only a name no modifier can have is an error.
-		if !spfModifierName.MatchString(name) {
-			return fmt.Errorf("invalid modifier name '%s'", token)
-		}
-		return nil
+		index += 1 + next
 	}
-
-	// Check standalone mechanisms (no domain/value required)
-	if mechanism == "all" || mechanism == "a" || mechanism == "mx" || mechanism == "ptr" {
-		return nil
-	}
-
-	// An address that does not parse is a permanent error for receivers
-	if strings.HasPrefix(mechanism, "ip4:") || strings.HasPrefix(mechanism, "ip6:") {
-		return validateSPFNetwork(token, mechanism[:3], mechanism[4:])
-	}
-
-	// Check mechanisms with domain/value
-	knownPrefixes := []string{
-		"include:",
-		"a:", "a/",
-		"mx:", "mx/",
-		"ptr:",
-		"exists:",
-	}
-
-	for _, prefix := range knownPrefixes {
-		if strings.HasPrefix(mechanism, prefix) {
-			return nil
-		}
-	}
-
-	return fmt.Errorf("unknown mechanism '%s'", token)
-}
-
-// validateSPFNetwork checks the address of an ip4: or ip6: mechanism and its
-// optional prefix length.
-func validateSPFNetwork(token, family, network string) error {
-	address, length, hasLength := strings.Cut(network, "/")
-
-	ip, err := netip.ParseAddr(address)
-	if err != nil || ip.Zone() != "" || (family == "ip4") != ip.Is4() {
-		return fmt.Errorf("invalid address in '%s'", token)
-	}
-
-	if hasLength {
-		bits, err := strconv.ParseUint(length, 10, 8)
-		if err != nil || int(bits) > ip.BitLen() {
-			return fmt.Errorf("invalid prefix length in '%s'", token)
-		}
-	}
-	return nil
-}
-
-// validateSPF performs basic SPF record validation
-// isMainRecord indicates if this is the primary domain's record (not an included one)
-func (d *DNSAnalyzer) validateSPF(record string, isMainRecord bool) error {
-	// Must start with v=spf1
-	if !isSPFRecord(record) {
-		return fmt.Errorf("SPF record must start with 'v=spf1'")
-	}
-
-	// Parse and validate each token in the SPF record
-	tokens := strings.Fields(record)
-	hasRedirect := false
-	seenModifiers := make(map[string]bool)
-
-	for i, token := range tokens {
-		// Skip the version tag
-		if i == 0 {
-			continue
-		}
-
-		// Check if it's a valid mechanism
-		if err := d.isValidSPFMechanism(token); err != nil {
-			return err
-		}
-
-		// redirect= and exp= take a domain, and may only appear once
-		// (RFC 7208 section 6)
-		name, value, modifier := splitSPFTerm(strings.TrimLeft(token, "+-~?"))
-		if modifier && (name == "redirect" || name == "exp") {
-			if value == "" {
-				return fmt.Errorf("the %s= modifier has no domain", name)
-			}
-			if seenModifiers[name] {
-				return fmt.Errorf("the %s= modifier appears more than once", name)
-			}
-			seenModifiers[name] = true
-		}
-
-		// Track if we have a redirect modifier
-		mechanism := strings.ToLower(strings.TrimLeft(token, "+-~?"))
-		if strings.HasPrefix(mechanism, "redirect=") {
-			hasRedirect = true
-		}
-	}
-
-	// Check for redirect= modifier (which replaces the need for an 'all' mechanism)
-	if hasRedirect {
-		return nil
-	}
-
-	// Only check for 'all' mechanism on the main record, not on included records
-	if isMainRecord {
-		// Should have an "all" mechanism (all, +all, -all, ~all, ?all)
-		if extractSPFAllQualifier(record) == nil {
-			return fmt.Errorf("SPF record should end with an 'all' mechanism (e.g., '-all', '~all') or have a 'redirect=' modifier")
-		}
-	}
-
-	return nil
+	return index
 }
 
 func (d *DNSAnalyzer) calculateSPFScore(results *model.DNSResults) (int, []model.Issue) {
@@ -651,32 +335,7 @@ func (d *DNSAnalyzer) calculateSPFScore(results *model.DNSResults) (int, []model
 		return c.score, c.issues
 	}
 
-	// Find the main SPF record by skipping redirects
-	// Loop through records to find the last redirect or the first non-redirect
-	mainSPFIndex := 0
-	for i := 0; i < len(*results.SpfRecords); i++ {
-		spfRecord := (*results.SpfRecords)[i]
-		// Only a sound record gets to its redirect, which an all mechanism
-		// takes the place of
-		if spfRecord.Record != nil && spfRecord.Valid && d.extractSPFRedirect(*spfRecord.Record) != "" &&
-			extractSPFAllQualifier(*spfRecord.Record) == nil {
-			// The redirect target comes right after the record, unless it could
-			// not be fetched or was already visited: the next record is then the
-			// first include, which is no policy for the domain.
-			next := i + 1
-			if next < len(*results.SpfRecords) && (*results.SpfRecords)[next].Domain != nil &&
-				strings.EqualFold(*(*results.SpfRecords)[next].Domain, d.extractSPFRedirect(*spfRecord.Record)) {
-				mainSPFIndex = next
-			} else {
-				break
-			}
-		} else {
-			// Found a non-redirect record
-			mainSPFIndex = i
-			break
-		}
-	}
-
+	mainSPFIndex := spfPolicyIndex(*results.SpfRecords)
 	mainSPF := (*results.SpfRecords)[mainSPFIndex]
 	if mainSPF.Domain != nil {
 		domain = *mainSPF.Domain
@@ -738,7 +397,7 @@ func (d *DNSAnalyzer) calculateSPFScore(results *model.DNSResults) (int, []model
 	// (RFC 7208 section 5.5): wherever it hides in the policy, it is worth
 	// replacing.
 	for _, r := range *results.SpfRecords {
-		if r.Record == nil || !spfHasMechanism(*r.Record, "ptr") {
+		if r.Record == nil || !parseSPF(*r.Record).hasMechanism("ptr") {
 			continue
 		}
 		where := domain
@@ -807,7 +466,7 @@ func (d *DNSAnalyzer) calculateSPFScore(results *model.DNSResults) (int, []model
 	// fail the whole evaluation with a permerror. The score does not count
 	// it yet; the issue says so rather than staying silent.
 	for i, r := range *results.SpfRecords {
-		if i == mainSPFIndex || r.Valid || (r.Record != nil && d.extractSPFRedirect(*r.Record) != "") {
+		if i == mainSPFIndex || r.Valid || (r.Record != nil && parseSPF(*r.Record).writtenRedirect() != "") {
 			continue
 		}
 		included := ""
