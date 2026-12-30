@@ -40,9 +40,9 @@
         "vitest": "^5.0.0"
     },
     "dependencies": {
-        "@fontsource-variable/jetbrains-mono": "^5.3.0",
-        "@fontsource-variable/lexend": "^5.3.0",
-        "@fontsource-variable/roboto": "^5.3.0",
+        "@fontsource-variable/jetbrains-mono": "^6.0.0",
+        "@fontsource-variable/lexend": "^6.0.0",
+        "@fontsource-variable/roboto": "^6.0.0",
         "bootstrap": "^5.3.8",
         "bootstrap-icons": "^1.13.1"
     },
