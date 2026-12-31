@@ -64,8 +64,7 @@ const spfVoidLookupLimit = 2
 // A lookup that failed otherwise is not void, merely unanswered.
 func isVoidAnswer(err error, answers int) bool {
 	if err != nil {
-		dnsErr, ok := err.(*net.DNSError)
-		return ok && dnsErr.IsNotFound
+		return utils.IsDNSNotFound(err)
 	}
 	return answers == 0
 }
