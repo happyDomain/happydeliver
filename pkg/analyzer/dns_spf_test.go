@@ -896,6 +896,25 @@ func TestSPFSoftfailUnderTheAppliedDMARCPolicy(t *testing.T) {
 	}
 }
 
+// TestSPFInvalidIncludeWithRedirect checks that an included record that is not
+// valid is told, whether or not it holds a redirect=.
+func TestSPFInvalidIncludeWithRedirect(t *testing.T) {
+	for _, included := range []string{"v=spf1 bogus ~all", "v=spf1 bogus redirect=c.example.net"} {
+		analyzer := newMockAnalyzer(map[string][]string{
+			"example.com":   {"v=spf1 include:b.example.net -all"},
+			"b.example.net": {included},
+			"c.example.net": {"v=spf1 -all"},
+		}, nil)
+		score, issues := analyzer.calculateSPFScore(&model.DNSResults{
+			FromDomain: "example.com",
+			SpfRecords: analyzer.checkSPFRecords("example.com", spfSession{}),
+		})
+		if score != 25 || hasIssue(issues, model.IssueTypeSpfIncludeInvalid) == nil {
+			t.Errorf("including %q: score %d, issues %+v, want 25 and the include told", included, score, issues)
+		}
+	}
+}
+
 func TestSPFTooManyLookups(t *testing.T) {
 	analyzer := newMockAnalyzer(map[string][]string{
 		"example.com":      {"v=spf1 include:_spf.example.net include:_spf.example.org -all"},

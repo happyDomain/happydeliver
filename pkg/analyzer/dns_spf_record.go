@@ -139,17 +139,6 @@ func (p spfPolicy) hasMechanism(name string) bool {
 	return slices.ContainsFunc(p, func(t spfTerm) bool { return !t.isModifier() && t.name == name })
 }
 
-// writtenRedirect returns the domain of the redirect= modifier, followed or
-// not, or "" when there is none.
-func (p spfPolicy) writtenRedirect() string {
-	for _, term := range p {
-		if term.isModifier() && term.name == "redirect" && term.value != "" {
-			return term.value
-		}
-	}
-	return ""
-}
-
 // redirect returns the domain whose policy decides once every mechanism
 // failed to match, or "" when there is none: an all mechanism anywhere in the
 // record has redirect= ignored (RFC 7208 section 6.1).
@@ -157,7 +146,12 @@ func (p spfPolicy) redirect() string {
 	if p.allQualifier() != nil {
 		return ""
 	}
-	return p.writtenRedirect()
+	for _, term := range p {
+		if term.isModifier() && term.name == "redirect" && term.value != "" {
+			return term.value
+		}
+	}
+	return ""
 }
 
 // validate performs basic SPF record validation.

@@ -494,7 +494,7 @@ func (d *DNSAnalyzer) calculateSPFScore(results *model.DNSResults) (int, []model
 	// fail the whole evaluation with a permerror. The score does not count
 	// it yet; the issue says so rather than staying silent.
 	for i, r := range *results.SpfRecords {
-		if i == mainSPFIndex || r.Valid || (r.Record != nil && parseSPF(*r.Record).writtenRedirect() != "") {
+		if i == mainSPFIndex || r.Valid {
 			continue
 		}
 		included := ""
