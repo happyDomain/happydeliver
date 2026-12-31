@@ -185,8 +185,7 @@ RUN mkdir -p /etc/happydeliver \
     && chmod 750 /var/spool/postfix/rspamd
 
 # Copy the built application
-COPY --from=builder /build/happyDeliver /usr/local/bin/happyDeliver
-RUN chmod +x /usr/local/bin/happyDeliver
+COPY --from=builder --chmod=755 /build/happyDeliver /usr/local/bin/happyDeliver
 
 COPY --from=postfix_exporter /postfix_exporter /usr/local/bin/postfix_exporter
 
