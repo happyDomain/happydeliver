@@ -212,8 +212,19 @@ func (r *EmailReceiver) ProcessEmailBytes(rawEmail []byte, recipientEmail string
 	// has its report already costs nothing.
 	ip := r.clientIP(rawEmail)
 	if err := r.allowAnalysis(ip); err != nil {
+		logProgressError(testID, r.storage.DeferTest(testID))
 		return err
 	}
+
+	analysisID, err := r.storage.StartAnalysis(testID)
+	logProgressError(testID, err)
+	stored := false
+	defer func() {
+		// Deferred to also cover a panic, which the LMTP server recovers
+		if !stored {
+			logProgressError(testID, r.storage.FailAnalysis(analysisID))
+		}
+	}()
 
 	log.Printf("Analyzing email for test %s", testID)
 
@@ -256,11 +267,20 @@ func (r *EmailReceiver) ProcessEmailBytes(rawEmail []byte, recipientEmail string
 		r.metrics.AnalysisFailed(metrics.TriggerReceived)
 		return fmt.Errorf("failed to store report: %w", err)
 	}
+	stored = true
 	r.attached.Submit(testID, ip, result.Report)
 	r.metrics.AnalysisDone(metrics.TriggerReceived, reportJSON)
 
 	log.Printf("Report stored successfully for test %s", testID)
 	return nil
+}
+
+// logProgressError logs that those waiting for the report cannot be told what
+// became of the message. That must not cost the message its analysis.
+func logProgressError(testID uuid.UUID, err error) {
+	if err != nil {
+		log.Printf("Unable to record the progress of test %s: %v", testID, err)
+	}
 }
 
 // base32ToUUID converts a URL-safe Base32 string (without padding) to a UUID

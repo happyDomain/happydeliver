@@ -399,6 +399,67 @@ func TestBase32ToUUIDRoundTrip(t *testing.T) {
 	})
 }
 
+func TestProcessEmailBytesProgress(t *testing.T) {
+	raw := []byte("Subject: hi\r\n\r\nbody\r\n")
+	received := []model.TestStatus{model.TestStatusReceived}
+	failed := []model.TestStatus{model.TestStatusReceived, model.TestStatusFailed}
+
+	t.Run("received during the analysis", func(t *testing.T) {
+		store := &mockStorage{}
+		if err := NewEmailReceiver(store, testConfig()).ProcessEmailBytes(raw, testRecipient(uuid.New())); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(store.progressAtCreate, received) || !slices.Equal(store.progress, received) {
+			t.Errorf("progress = %v then %v, want received only", store.progressAtCreate, store.progress)
+		}
+	})
+
+	t.Run("failed without a report", func(t *testing.T) {
+		store := &mockStorage{createErr: errors.New("write failed")}
+		if err := NewEmailReceiver(store, testConfig()).ProcessEmailBytes(raw, testRecipient(uuid.New())); err == nil {
+			t.Fatal("expected an error")
+		}
+		if !slices.Equal(store.progress, failed) {
+			t.Errorf("progress = %v, want %v", store.progress, failed)
+		}
+	})
+
+	t.Run("failed on a panic", func(t *testing.T) {
+		store := &mockStorage{createPanics: true}
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("the panic was swallowed")
+				}
+			}()
+			_ = NewEmailReceiver(store, testConfig()).ProcessEmailBytes(raw, testRecipient(uuid.New()))
+		}()
+		if !slices.Equal(store.progress, failed) {
+			t.Errorf("progress = %v, want %v", store.progress, failed)
+		}
+	})
+
+	t.Run("untouched by a duplicate", func(t *testing.T) {
+		store := &mockStorage{reportExists: true}
+		if err := NewEmailReceiver(store, testConfig()).ProcessEmailBytes(raw, testRecipient(uuid.New())); err != nil {
+			t.Fatal(err)
+		}
+		if len(store.progress) != 0 {
+			t.Errorf("progress = %v, want none", store.progress)
+		}
+	})
+
+	t.Run("analyzed even if it cannot be recorded", func(t *testing.T) {
+		store := &mockStorage{progressErr: errors.New("db down")}
+		if err := NewEmailReceiver(store, testConfig()).ProcessEmailBytes(raw, testRecipient(uuid.New())); err != nil {
+			t.Fatal(err)
+		}
+		if len(store.createdEmails) != 1 {
+			t.Error("the message was not analyzed")
+		}
+	})
+}
+
 // receivedFrom is a message our MTA received from 192.0.2.1.
 const receivedFrom = "Received: from mail.example.net (mail.example.net [192.0.2.1])\r\n" +
 	"\tby mx.example.com (Postfix) with ESMTPS id 4ABCD;\r\n" +
@@ -430,6 +491,9 @@ func TestProcessEmailBytesRateLimited(t *testing.T) {
 		}
 		if len(store.createdEmails) != 0 {
 			t.Error("the message was analysed and stored")
+		}
+		if !slices.Equal(store.progress, []model.TestStatus{model.TestStatusDeferred}) {
+			t.Errorf("progress = %v, want deferred", store.progress)
 		}
 	})
 
