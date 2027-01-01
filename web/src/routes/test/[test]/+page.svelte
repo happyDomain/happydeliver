@@ -160,6 +160,8 @@
                     await fetchReport();
                     if (id !== currentTestId) return;
                 }
+            } else if (test && isRateLimited(testResponse.error)) {
+                // Left to the next check
             } else if (testResponse.error) {
                 showError(
                     testResponse.response?.status,
