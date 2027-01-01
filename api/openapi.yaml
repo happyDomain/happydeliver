@@ -108,7 +108,7 @@ paths:
       tags:
         - tests
       summary: Get test status
-      description: Check if a report exists for the given test ID (base32-encoded). Returns pending if no report exists, analyzed if a report is available.
+      description: Tell how far the given test (base32-encoded ID) is, from waiting for a message to its report being available.
       operationId: getTest
       parameters:
         - name: id

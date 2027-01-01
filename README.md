@@ -449,7 +449,7 @@ curl http://localhost:8080/api/report/550e8400-e29b-41d4-a716-446655440000
 |----------|--------|-------------|
 | `/api/test` | POST | Create a new deliverability test |
 | `/api/test/upload` | POST | Analyze an uploaded `.eml` file (multipart, field `file`) |
-| `/api/test/{id}` | GET | Get test metadata and status |
+| `/api/test/{id}` | GET | Get test metadata and status: `pending`, `received` (being analyzed), `deferred` (sender over its rate limit, to be retried by its server), `failed` or `analyzed` |
 | `/api/report/{id}` | GET | Get detailed analysis report |
 | `/api/report/{id}/raw` | GET | Get raw annotated email |
 | `/api/status` | GET | Service health and status (503 when unhealthy) |

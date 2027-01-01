@@ -268,8 +268,7 @@ func (h *APIHandler) GetTest(c *gin.Context, id string) {
 		return
 	}
 
-	// Check if a report exists for this test ID
-	reportExists, err := h.storage.ReportExists(testUUID)
+	status, err := h.storage.TestStatus(testUUID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, model.Error{
 			Error:   "internal_error",
@@ -277,14 +276,6 @@ func (h *APIHandler) GetTest(c *gin.Context, id string) {
 			Details: utils.PtrTo(err.Error()),
 		})
 		return
-	}
-
-	// Determine status based on report existence
-	var apiStatus model.TestStatus
-	if reportExists {
-		apiStatus = model.TestStatusAnalyzed
-	} else {
-		apiStatus = model.TestStatusPending
 	}
 
 	// Generate test email address using Base32-encoded UUID
@@ -297,7 +288,7 @@ func (h *APIHandler) GetTest(c *gin.Context, id string) {
 	c.JSON(http.StatusOK, model.Test{
 		Id:     id,
 		Email:  openapi_types.Email(email),
-		Status: apiStatus,
+		Status: status,
 	})
 }
 

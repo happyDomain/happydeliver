@@ -331,6 +331,44 @@ func uploadRequest(t *testing.T, field, filename, body string) *http.Request {
 	return req
 }
 
+func TestGetTestStatus(t *testing.T) {
+	get := func(handler *APIHandler, id uuid.UUID) (int, model.Test) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/test/id", nil)
+		handler.GetTest(c, utils.UUIDToBase32(id))
+
+		var resp model.Test
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		return rec.Code, resp
+	}
+
+	handler, store, _ := newTestHandler(t, nil)
+	id := uuid.New()
+	if code, resp := get(handler, id); code != http.StatusOK || resp.Status != model.TestStatusPending {
+		t.Errorf("unknown test: got %d %q, want pending", code, resp.Status)
+	}
+
+	for _, status := range []model.TestStatus{model.TestStatusReceived, model.TestStatusDeferred, model.TestStatusFailed} {
+		store.progress[id] = status
+		if code, resp := get(handler, id); code != http.StatusOK || resp.Status != status {
+			t.Errorf("got %d %q, want %q", code, resp.Status, status)
+		}
+	}
+
+	store.reports[id] = []byte(`{}`)
+	if code, resp := get(handler, id); code != http.StatusOK || resp.Status != model.TestStatusAnalyzed {
+		t.Errorf("with a report: got %d %q, want analyzed", code, resp.Status)
+	}
+
+	store.existsErr = errors.New("db down")
+	if code, _ := get(handler, id); code != http.StatusInternalServerError {
+		t.Errorf("storage error: got %d, want 500", code)
+	}
+}
+
 func TestUploadEml(t *testing.T) {
 	t.Run("analyzes and stores the file as an upload", func(t *testing.T) {
 		handler, store, analyzer := newTestHandler(t, nil)
