@@ -26,6 +26,7 @@
         TinySurvey,
     } from "#lib/components/index.js";
     import { apiMessage } from "#lib/errors.js";
+    import { FIRST_CHECK_DELAY, nextCheckDelay } from "#lib/polling.js";
 
     let testId = $derived(page.params.test);
     let test = $state<Test | null>(null);
@@ -36,7 +37,7 @@
     let reanalyzing = $state(false);
     let pollInterval: ReturnType<typeof setInterval> | null = null;
     let reportRetryTimeout: ReturnType<typeof setTimeout> | null = null;
-    let nextfetch = $state(23);
+    let nextfetch = $state(FIRST_CHECK_DELAY);
     let nbfetch = $state(0);
     let menuOpen = $state(false);
     let fetching = $state(false);
@@ -124,12 +125,17 @@
         }
     }
 
+    // The test a check is in flight for. Another one sent meanwhile could be answered first,
+    // and the late answer would then bring the page back to an earlier status.
+    let checking: string | null = null;
+
     async function fetchTest() {
         const id = currentTestId;
-        if (!id) return;
+        if (!id || checking === id) return;
+        checking = id;
 
         if (nbfetch > 0) {
-            nextfetch = Math.max(nextfetch, Math.floor(3 + nbfetch * 0.5));
+            nextfetch = Math.max(nextfetch, nextCheckDelay(test?.status, nbfetch));
         }
         nbfetch += 1;
 
@@ -142,9 +148,13 @@
 
         try {
             const testResponse = await getTest({ path: { id } });
-            if (id !== currentTestId) return;
+            // Nothing follows analyzed: an answer still coming after it is outdated
+            if (id !== currentTestId || test?.status === "analyzed") return;
             if (testResponse.data) {
                 test = testResponse.data;
+                if (test.status === "received") {
+                    nextfetch = nextCheckDelay(test.status, nbfetch);
+                }
 
                 if (test.status === "analyzed" && !reportRetryTimeout) {
                     await fetchReport();
@@ -167,6 +177,8 @@
             loading = false;
             stopPolling();
         } finally {
+            if (checking === id) checking = null;
+
             // Ensure fetching state is displayed for at least 500ms
             const elapsed = Date.now() - startTime;
             if (elapsed < 500) {
@@ -181,7 +193,7 @@
 
     function startPolling() {
         pollInterval = setInterval(() => {
-            nextfetch -= 1;
+            nextfetch = Math.max(0, nextfetch - 1);
 
             if (nextfetch <= 0) {
                 if (!document.hidden) {
@@ -216,7 +228,7 @@
             reportRateLimited = false;
             reanalyzing = false;
             menuOpen = false;
-            nextfetch = 23;
+            nextfetch = FIRST_CHECK_DELAY;
             nbfetch = 0;
             fetchTest();
             startPolling();
