@@ -61,6 +61,7 @@ type fakeStorage struct {
 	reports    map[uuid.UUID][]byte
 	rawEmails  map[uuid.UUID][]byte
 	parents    map[uuid.UUID]*uuid.UUID
+	progress   map[uuid.UUID]model.TestStatus
 	createErr  error
 	updateErr  error
 	existsErr  error
@@ -72,6 +73,7 @@ func newFakeStorage() *fakeStorage {
 		reports:   map[uuid.UUID][]byte{},
 		rawEmails: map[uuid.UUID][]byte{},
 		parents:   map[uuid.UUID]*uuid.UUID{},
+		progress:  map[uuid.UUID]model.TestStatus{},
 	}
 }
 
@@ -142,6 +144,32 @@ func (f *fakeStorage) LinkAttached(parentID uuid.UUID, sha256 string, attached *
 func (f *fakeStorage) SetAttachedMissing(uuid.UUID, string, model.AttachedReportMissing) error {
 	return nil
 }
+
+func (f *fakeStorage) StartAnalysis(testID uuid.UUID) (uuid.UUID, error) {
+	return uuid.New(), nil
+}
+
+func (f *fakeStorage) FailAnalysis(analysisID uuid.UUID) error {
+	return nil
+}
+
+func (f *fakeStorage) DeferTest(testID uuid.UUID) error {
+	return nil
+}
+
+func (f *fakeStorage) TestStatus(testID uuid.UUID) (model.TestStatus, error) {
+	if exists, err := f.ReportExists(testID); err != nil {
+		return "", err
+	} else if exists {
+		return model.TestStatusAnalyzed, nil
+	}
+	if status, ok := f.progress[testID]; ok {
+		return status, nil
+	}
+	return model.TestStatusPending, nil
+}
+
+func (f *fakeStorage) DeleteOldTestProgress(olderThan time.Time) (int64, error) { return 0, nil }
 
 func (f *fakeStorage) AbandonPendingAttached() (int, error) { return 0, nil }
 

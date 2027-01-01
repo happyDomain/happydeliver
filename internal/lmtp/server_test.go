@@ -86,6 +86,24 @@ func (m *mockStorage) SetAttachedMissing(uuid.UUID, string, model.AttachedReport
 	return nil
 }
 
+func (m *mockStorage) StartAnalysis(testID uuid.UUID) (uuid.UUID, error) {
+	return uuid.New(), nil
+}
+
+func (m *mockStorage) FailAnalysis(analysisID uuid.UUID) error {
+	return nil
+}
+
+func (m *mockStorage) DeferTest(testID uuid.UUID) error {
+	return nil
+}
+
+func (m *mockStorage) TestStatus(testID uuid.UUID) (model.TestStatus, error) {
+	return model.TestStatusPending, nil
+}
+
+func (m *mockStorage) DeleteOldTestProgress(olderThan time.Time) (int64, error) { return 0, nil }
+
 func (m *mockStorage) AbandonPendingAttached() (int, error) { return 0, nil }
 
 func (m *mockStorage) DeleteOldReports(olderThan time.Time) (int64, error) { return 0, nil }

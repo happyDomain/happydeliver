@@ -52,9 +52,18 @@ type mockStorage struct {
 	existsCalls    int
 	createdEmails  [][]byte
 	createdReports [][]byte
+
+	progress         []model.TestStatus
+	progressErr      error
+	progressAtCreate []model.TestStatus // what was recorded once the analysis was over
+	createPanics     bool
 }
 
 func (m *mockStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte, parentID *uuid.UUID) (*storage.Report, error) {
+	m.progressAtCreate = slices.Clone(m.progress)
+	if m.createPanics {
+		panic("boom")
+	}
 	if m.createErr != nil {
 		return nil, m.createErr
 	}
@@ -87,6 +96,27 @@ func (m *mockStorage) LinkAttached(uuid.UUID, string, *model.AttachedEmail) (*mo
 func (m *mockStorage) SetAttachedMissing(uuid.UUID, string, model.AttachedReportMissing) error {
 	return nil
 }
+
+func (m *mockStorage) StartAnalysis(testID uuid.UUID) (uuid.UUID, error) {
+	m.progress = append(m.progress, model.TestStatusReceived)
+	return uuid.New(), m.progressErr
+}
+
+func (m *mockStorage) FailAnalysis(analysisID uuid.UUID) error {
+	m.progress = append(m.progress, model.TestStatusFailed)
+	return m.progressErr
+}
+
+func (m *mockStorage) DeferTest(testID uuid.UUID) error {
+	m.progress = append(m.progress, model.TestStatusDeferred)
+	return m.progressErr
+}
+
+func (m *mockStorage) TestStatus(testID uuid.UUID) (model.TestStatus, error) {
+	return model.TestStatusPending, nil
+}
+
+func (m *mockStorage) DeleteOldTestProgress(olderThan time.Time) (int64, error) { return 0, nil }
 
 func (m *mockStorage) AbandonPendingAttached() (int, error) { return 0, nil }
 

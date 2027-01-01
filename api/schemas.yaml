@@ -27,8 +27,15 @@ components:
           example: "test-krfwg4z-amrqw4z-zmorsw2-djmfzgk-3a@example.com"
         status:
           type: string
-          enum: [pending, analyzed]
-          description: Current test status (pending = no report yet, analyzed = report available)
+          enum: [pending, received, deferred, failed, analyzed]
+          description: |
+            Current test status:
+            `pending` when no message was received yet,
+            `received` when one was and its analysis is running,
+            `deferred` when it was refused for now, as the server sending it used up
+            its allowance in analyses: that server is expected to try again by itself,
+            `failed` when its analysis failed: another message can be sent to the same address,
+            `analyzed` when the report is available.
           example: "analyzed"
 
     TestResponse:

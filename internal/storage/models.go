@@ -41,6 +41,15 @@ type Report struct {
 	AttachedPending bool `gorm:"not null;default:false;index"`
 }
 
+// TestProgress tells what became of a message sent to a test that has no report
+// yet. It holds nothing of the message itself.
+type TestProgress struct {
+	ID        uuid.UUID `gorm:"type:uuid;primaryKey"`
+	TestID    uuid.UUID `gorm:"type:uuid;index;not null"`
+	Status    string    `gorm:"not null"` // A model.TestStatus
+	UpdatedAt time.Time `gorm:"not null;index"`
+}
+
 // BeforeCreate is a GORM hook that generates a UUID before creating a report
 func (r *Report) BeforeCreate(tx *gorm.DB) error {
 	if r.ID == uuid.Nil {

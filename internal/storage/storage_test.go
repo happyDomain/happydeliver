@@ -61,6 +61,113 @@ func TestGetReportSummary(t *testing.T) {
 	}
 }
 
+func TestTestProgress(t *testing.T) {
+	store, err := NewStorage("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	expect := func(t *testing.T, testID uuid.UUID, want model.TestStatus) {
+		t.Helper()
+		if got, err := store.TestStatus(testID); err != nil || got != want {
+			t.Errorf("TestStatus() = %q, %v, want %q", got, err, want)
+		}
+	}
+	start := func(t *testing.T, testID uuid.UUID) uuid.UUID {
+		t.Helper()
+		id, err := store.StartAnalysis(testID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	fail := func(t *testing.T, analysisID uuid.UUID) {
+		t.Helper()
+		if err := store.FailAnalysis(analysisID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deferTest := func(t *testing.T, testID uuid.UUID) {
+		t.Helper()
+		if err := store.DeferTest(testID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	age := func(t *testing.T, testID uuid.UUID, by time.Duration) {
+		t.Helper()
+		if err := store.(*DBStorage).db.Model(&TestProgress{}).Where("test_id = ?", testID).
+			UpdateColumn("updated_at", time.Now().Add(-by)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("one message", func(t *testing.T) {
+		testID := uuid.New()
+		expect(t, testID, model.TestStatusPending)
+		deferTest(t, testID)
+		expect(t, testID, model.TestStatusDeferred)
+		analysis := start(t, testID)
+		expect(t, testID, model.TestStatusReceived)
+		fail(t, analysis)
+		expect(t, testID, model.TestStatusFailed)
+		start(t, testID)
+		expect(t, testID, model.TestStatusReceived)
+		if _, err := store.CreateReport(testID, []byte("raw"), []byte(`{}`), nil); err != nil {
+			t.Fatal(err)
+		}
+		expect(t, testID, model.TestStatusAnalyzed)
+	})
+
+	t.Run("several messages", func(t *testing.T) {
+		testID := uuid.New()
+		first, second := start(t, testID), start(t, testID)
+		deferTest(t, testID)
+		expect(t, testID, model.TestStatusReceived)
+		fail(t, second)
+		expect(t, testID, model.TestStatusReceived)
+		fail(t, first)
+		expect(t, testID, model.TestStatusFailed)
+	})
+
+	t.Run("a failure once the report is there", func(t *testing.T) {
+		testID := uuid.New()
+		start(t, testID)
+		second := start(t, testID)
+		if _, err := store.CreateReport(testID, []byte("raw"), []byte(`{}`), nil); err != nil {
+			t.Fatal(err)
+		}
+		fail(t, second)
+		expect(t, testID, model.TestStatusAnalyzed)
+
+		var left int64
+		if err := store.(*DBStorage).db.Model(&TestProgress{}).Where("test_id = ?", testID).Count(&left).Error; err != nil || left != 0 {
+			t.Errorf("%d progress left by the report (%v), want none", left, err)
+		}
+	})
+
+	t.Run("an analysis a restart cut short", func(t *testing.T) {
+		testID := uuid.New()
+		start(t, testID)
+		age(t, testID, analysisTimeout+time.Minute)
+		expect(t, testID, model.TestStatusPending)
+		deferTest(t, testID)
+		expect(t, testID, model.TestStatusDeferred)
+	})
+
+	t.Run("deletion of the old ones", func(t *testing.T) {
+		old, recent := uuid.New(), uuid.New()
+		deferTest(t, old)
+		age(t, old, 2*time.Hour)
+		deferTest(t, recent)
+		if n, err := store.DeleteOldTestProgress(time.Now().Add(-time.Hour)); err != nil || n != 1 {
+			t.Errorf("DeleteOldTestProgress() = %d, %v, want one deleted", n, err)
+		}
+		expect(t, old, model.TestStatusPending)
+		expect(t, recent, model.TestStatusDeferred)
+	})
+}
+
 func TestGetReportJSON(t *testing.T) {
 	store, err := NewStorage("sqlite", filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {

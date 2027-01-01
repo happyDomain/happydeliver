@@ -45,6 +45,11 @@ var (
 	ErrUnreadableReport = errors.New("unreadable report")
 )
 
+// analysisTimeout is how long a message may be told as being analyzed. Past it,
+// the analysis was most likely cut short by a restart. It is the time Postfix
+// waits by default for our answer (lmtp_data_done_timeout) before it tries again.
+const analysisTimeout = 10 * time.Minute
+
 // parseStored decodes a stored report.
 func parseStored(storedJSON []byte) (*model.Report, error) {
 	var report model.Report
@@ -65,6 +70,20 @@ type Storage interface {
 	GetReport(testID uuid.UUID) (reportJSON []byte, rawEmail []byte, err error)
 	GetReportJSON(testID uuid.UUID) ([]byte, error)
 	ReportExists(testID uuid.UUID) (bool, error)
+	// StartAnalysis records that a message of a test is being analyzed, until
+	// the report of the test is created or FailAnalysis is called with the
+	// returned ID.
+	StartAnalysis(testID uuid.UUID) (analysisID uuid.UUID, err error)
+	// FailAnalysis records that an analysis ended without a report.
+	FailAnalysis(analysisID uuid.UUID) error
+	// DeferTest records that a message of a test was refused for now.
+	DeferTest(testID uuid.UUID) error
+	// TestStatus tells how far a test is. A test never heard of is pending.
+	// Several messages can be sent to one test: it is received as long as one
+	// of them is being analyzed, whatever became of the others.
+	TestStatus(testID uuid.UUID) (model.TestStatus, error)
+	// DeleteOldTestProgress forgets the progress last recorded before olderThan.
+	DeleteOldTestProgress(olderThan time.Time) (int64, error)
 	// ReplaceReport stores the report of a reanalysis and returns it as
 	// stored: with what became of the attached messages, which may have changed
 	// while the reanalysis ran. The parent of an attached message gets its new
@@ -118,16 +137,28 @@ func NewStorage(dbType, dsn string) (Storage, error) {
 	}
 
 	// Auto-migrate the schema
-	if err := db.AutoMigrate(&Report{}); err != nil {
+	if err := db.AutoMigrate(&Report{}, &TestProgress{}); err != nil {
 		return nil, fmt.Errorf("failed to migrate database schema: %w", err)
 	}
 
 	return &DBStorage{db: db}, nil
 }
 
-// CreateReport creates a new report for a test
+// CreateReport creates a new report for a test, whose progress is over
 func (s *DBStorage) CreateReport(testID uuid.UUID, rawEmail []byte, reportJSON []byte, parentID *uuid.UUID) (*Report, error) {
-	return createReport(s.db, testID, rawEmail, reportJSON, parentID)
+	var created *Report
+	err := s.db.Transaction(func(tx *gorm.DB) (err error) {
+		// Writing first takes the lock of SQLite ahead of any read: see modifyReport
+		if err = tx.Where("test_id = ?", testID).Delete(&TestProgress{}).Error; err != nil {
+			return fmt.Errorf("failed to clear test progress: %w", err)
+		}
+		created, err = createReport(tx, testID, rawEmail, reportJSON, parentID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return created, nil
 }
 
 func createReport(db *gorm.DB, testID uuid.UUID, rawEmail []byte, reportJSON []byte, parentID *uuid.UUID) (*Report, error) {
@@ -169,6 +200,79 @@ func (s *DBStorage) ReportExists(testID uuid.UUID) (bool, error) {
 		return false, fmt.Errorf("failed to check report existence: %w", err)
 	}
 	return count > 0, nil
+}
+
+// StartAnalysis: see Storage.
+func (s *DBStorage) StartAnalysis(testID uuid.UUID) (uuid.UUID, error) {
+	return s.addTestProgress(testID, model.TestStatusReceived)
+}
+
+// FailAnalysis: see Storage.
+func (s *DBStorage) FailAnalysis(analysisID uuid.UUID) error {
+	// Nothing is left to update when another message got the test its report
+	if err := s.db.Model(&TestProgress{}).Where("id = ?", analysisID).Update("status", string(model.TestStatusFailed)).Error; err != nil {
+		return fmt.Errorf("failed to record failed analysis: %w", err)
+	}
+	return nil
+}
+
+// DeferTest: see Storage.
+func (s *DBStorage) DeferTest(testID uuid.UUID) error {
+	_, err := s.addTestProgress(testID, model.TestStatusDeferred)
+	return err
+}
+
+// addTestProgress records a new message of a test. It supersedes those that came
+// to nothing, but not those being analyzed.
+func (s *DBStorage) addTestProgress(testID uuid.UUID, status model.TestStatus) (uuid.UUID, error) {
+	progress := &TestProgress{ID: uuid.New(), TestID: testID, Status: string(status)}
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("test_id = ? AND status <> ?", testID, string(model.TestStatusReceived)).Delete(&TestProgress{}).Error; err != nil {
+			return err
+		}
+		return tx.Create(progress).Error
+	})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("failed to record test progress: %w", err)
+	}
+	return progress.ID, nil
+}
+
+// TestStatus: see Storage.
+func (s *DBStorage) TestStatus(testID uuid.UUID) (model.TestStatus, error) {
+	// Read ahead of the report, which replaces it: the other way around, a
+	// report created in between would make the test look pending again.
+	var progress []TestProgress
+	if err := s.db.Where("test_id = ?", testID).Order("updated_at").Find(&progress).Error; err != nil {
+		return "", fmt.Errorf("failed to get test progress: %w", err)
+	}
+
+	exists, err := s.ReportExists(testID)
+	if err != nil {
+		return "", err
+	}
+	if exists {
+		return model.TestStatusAnalyzed, nil
+	}
+
+	status := model.TestStatusPending
+	for _, p := range progress {
+		if model.TestStatus(p.Status) != model.TestStatusReceived {
+			status = model.TestStatus(p.Status) // the latest wins
+		} else if time.Since(p.UpdatedAt) <= analysisTimeout {
+			return model.TestStatusReceived, nil
+		}
+	}
+	return status, nil
+}
+
+// DeleteOldTestProgress: see Storage.
+func (s *DBStorage) DeleteOldTestProgress(olderThan time.Time) (int64, error) {
+	result := s.db.Where("updated_at < ?", olderThan).Delete(&TestProgress{})
+	if result.Error != nil {
+		return 0, fmt.Errorf("failed to delete old test progress: %w", result.Error)
+	}
+	return result.RowsAffected, nil
 }
 
 // GetReport retrieves a report by test ID, returning the raw JSON and email bytes
