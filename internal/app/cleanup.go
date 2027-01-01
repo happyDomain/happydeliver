@@ -32,9 +32,14 @@ import (
 const (
 	// How often to run the cleanup check
 	cleanupInterval = 1 * time.Hour
+
+	// How long to remember what became of a message that got no report. An MTA
+	// trying again records it anew each time.
+	progressRetention = 24 * time.Hour
 )
 
-// CleanupService handles periodic cleanup of old reports
+// CleanupService handles periodic cleanup of old reports, and of the
+// progress of the tests that never got one
 type CleanupService struct {
 	store     storage.Storage
 	retention time.Duration
@@ -55,10 +60,9 @@ func NewCleanupService(store storage.Storage, retention time.Duration) *CleanupS
 func (s *CleanupService) Start(ctx context.Context) {
 	if s.retention <= 0 {
 		log.Println("Report retention is disabled (keeping reports forever)")
-		return
+	} else {
+		log.Printf("Starting cleanup service: will delete reports older than %s", s.retention)
 	}
-
-	log.Printf("Starting cleanup service: will delete reports older than %s", s.retention)
 
 	// Run cleanup immediately on startup
 	s.runCleanup()
@@ -91,6 +95,14 @@ func (s *CleanupService) Stop() {
 
 // runCleanup performs the actual cleanup operation
 func (s *CleanupService) runCleanup() {
+	if _, err := s.store.DeleteOldTestProgress(time.Now().Add(-progressRetention)); err != nil {
+		log.Printf("Error during cleanup: %v", err)
+	}
+
+	if s.retention <= 0 {
+		return
+	}
+
 	cutoffTime := time.Now().Add(-s.retention)
 	log.Printf("Running cleanup: deleting reports older than %s", cutoffTime.Format(time.RFC3339))
 
