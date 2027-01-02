@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	git.happydns.org/checker-blacklist v0.5.3
 	git.happydns.org/checker-dane v0.2.0
-	git.happydns.org/checker-sdk-go v1.13.0
+	git.happydns.org/checker-sdk-go v1.14.0
 	git.happydns.org/checker-smtp v0.2.0
 	git.happydns.org/checker-tls v0.8.0
 	git.happydns.org/happyDomain v0.8.0-rc2.0.20260922103041-4cc15a04ea07
@@ -15,7 +15,6 @@ require (
 	github.com/emersion/go-message v0.18.2
 	github.com/emersion/go-smtp v0.26.0
 	github.com/gabriel-vasile/mimetype v1.4.17
-	github.com/getkin/kin-openapi v0.154.0
 	github.com/gin-gonic/gin v1.13.0
 	github.com/go-text/typesetting v0.3.5
 	github.com/google/uuid v1.6.0
@@ -39,7 +38,6 @@ require (
 	github.com/alecthomas/kingpin/v2 v2.4.0 // indirect
 	github.com/alecthomas/units v0.0.0-20240927000941-0f3dac36c52b // indirect
 	github.com/andybalholm/brotli v1.2.7 // indirect
-	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/bytedance/gopkg v0.1.4 // indirect
 	github.com/bytedance/sonic v1.15.2 // indirect
@@ -49,6 +47,7 @@ require (
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/dgryski/go-rendezvous v0.0.0-20200823014737-9f7001d12a5f // indirect
 	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6 // indirect
+	github.com/getkin/kin-openapi v0.154.0 // indirect
 	github.com/gin-contrib/sse v1.1.1 // indirect
 	github.com/go-openapi/jsonpointer v1.0.2 // indirect
 	github.com/go-playground/locales v0.14.1 // indirect
